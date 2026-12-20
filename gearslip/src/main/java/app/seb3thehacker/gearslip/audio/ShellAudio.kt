@@ -1,6 +1,7 @@
 package app.seb3thehacker.gearslip.audio
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -59,13 +60,13 @@ internal object ShellAudio {
                 }
                 return@call
             }
-            pump(pipe, rate, channels)
+            pump(pipe, rate, channels, context)
             // The directions channel may be open already; if it opens later, it asks then.
             startGuidance(context)
         }
     }
 
-    private fun pump(pipe: ParcelFileDescriptor, rate: Int, channels: Int) {
+    private fun pump(pipe: ParcelFileDescriptor, rate: Int, channels: Int, context: Context) {
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val buffer = ByteArray(CHUNK_BYTES)
@@ -74,6 +75,9 @@ internal object ShellAudio {
             try {
                 ParcelFileDescriptor.AutoCloseInputStream(pipe).use { input ->
                     log.i("recording the phone's sound through Shizuku at ${rate}Hz x$channels")
+                    // REMOTE_SUBMIX is recorded after the phone's volume, so a quiet phone made
+                    // the car's sound nearly inaudible. Hold the media stream at max for the drive.
+                    raiseMediaVolume(context)
                     CarAudio.captureStarted()
                     while (reading) {
                         val n = input.read(buffer)
@@ -100,12 +104,52 @@ internal object ShellAudio {
                 log.e("the Shizuku recording ended", t)
             } finally {
                 CarAudio.captureStopped()
+                restoreMediaVolume(context)
                 if (reading) {
                     log.w("the Shizuku recording stopped by itself")
                     stop()
                 }
             }
         }, "gearslip-shell-audio").apply { isDaemon = true; start() }
+    }
+
+    /** The phone's media volume before capture raised it, or -1 when it didn't. Guarded by [volumeLock]. */
+    private val volumeLock = Any()
+    private var savedMediaVolume = -1
+
+    private fun raiseMediaVolume(context: Context) {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return
+        runCatching {
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (max > 0 && now in 0 until max) {
+                synchronized(volumeLock) { if (savedMediaVolume < 0) savedMediaVolume = now }
+                var guard = 0
+                while (audio.getStreamVolume(AudioManager.STREAM_MUSIC) < max && guard++ <= max) {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
+                }
+                log.i("raised the phone's media volume from $now to ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)} of $max for the drive")
+            }
+        }.onFailure { log.w("couldn't raise the phone's media volume for the drive: ${it.message}") }
+    }
+
+    private fun restoreMediaVolume(context: Context) {
+        val old = synchronized(volumeLock) { savedMediaVolume.also { savedMediaVolume = -1 } }
+        if (old < 0) return
+        val audio = context.getSystemService(AudioManager::class.java) ?: return
+        runCatching {
+            var guard = 0
+            while (guard++ <= 60) {
+                val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (now == old) break
+                audio.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    if (now > old) AudioManager.ADJUST_LOWER else AudioManager.ADJUST_RAISE,
+                    0,
+                )
+            }
+            log.i("gave the phone's media volume back: ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}")
+        }.onFailure { log.w("couldn't give the phone's media volume back: ${it.message}") }
     }
 
     fun stop() {
