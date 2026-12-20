@@ -14,6 +14,7 @@ import app.seb3thehacker.gearslip.car.CarAssistant
 import app.seb3thehacker.gearslip.car.CarEnvironment
 import app.seb3thehacker.gearslip.car.CarKeys
 import app.seb3thehacker.gearslip.car.ScreenFit
+import app.seb3thehacker.gearslip.car.ScreenSize
 import app.seb3thehacker.gearslip.car.TouchScale
 import app.seb3thehacker.gearslip.car.VideoQuality
 import app.seb3thehacker.gearslip.car.CarSensors
@@ -101,6 +102,24 @@ class GearslipRunner(
 
     /** What the car UI draws at when [stretcher] is on; touches are scaled into it. */
     @Volatile private var drawSize: Pair<Int, Int>? = null
+
+    /** Desktop mode's display in the encoder frame, when it is the one being shown; else null. */
+    @Volatile private var desktopFrame: DesktopFrame? = null
+
+    /**
+     * The desktop display's place in the encoder frame: its own size ([width] x [height]), the
+     * [left]/[top] corner it is drawn at, and the [regionW] x [regionH] part of the frame the car
+     * keeps there. Touches from the car, in frame pixels, are mapped into the display's own.
+     */
+    private data class DesktopFrame(
+        val left: Int,
+        val top: Int,
+        val width: Int,
+        val height: Int,
+        val regionW: Int,
+        val regionH: Int,
+    )
+
     @Volatile private var inFlight = 0
     /** Guards [inFlight]: the encoder thread waits on it for the head unit's acks. */
     private val ackLock = Object()
@@ -251,6 +270,8 @@ class GearslipRunner(
         videoSource = null
         stretcher?.release()
         stretcher = null
+        drawSize = null
+        desktopFrame = null
         CarAudio.openSink = null
         audioLink?.close()
         audioLink = null
@@ -1126,10 +1147,19 @@ class GearslipRunner(
         val size = config?.pixelSize()
         // A stretched frame (see [squashSize]): the car's tap is on the frame, the UI is drawn smaller.
         val drawn = drawSize
+        val df = desktopFrame
         val (scaleX, scaleY) = touchScaleFor(config, touch)
         val (action, actionIndex, raw) =
             InputProtocol.touch(touch, size, shift.left, shift.top, scaleX, scaleY) ?: return
-        val points = if (drawn != null && size != null) {
+        val points = if (df != null) {
+            // Desktop mode: its display sits at [DesktopFrame.left], [DesktopFrame.top] in the
+            // frame, so a frame tap moves into the display's own pixels.
+            raw.map {
+                val x = ((it.x - df.left).toFloat() * df.width / df.regionW).coerceIn(0f, (df.width - 1).toFloat())
+                val y = ((it.y - df.top).toFloat() * df.height / df.regionH).coerceIn(0f, (df.height - 1).toFloat())
+                TouchPoint(it.id, x, y)
+            }
+        } else if (drawn != null && size != null) {
             raw.map { TouchPoint(it.id, it.x * drawn.first / size.first, it.y * drawn.second / size.second) }
         } else {
             raw
@@ -1415,6 +1445,45 @@ class GearslipRunner(
     }
 
     /**
+     * Where desktop mode's display goes in the [width] x [height] frame, and its own size. The car
+     * keeps only the frame less its cropped margins (or the crop set in Settings, which
+     * [marginsFor] returns for crop), so the display is made that size and drawn there instead of
+     * over the whole frame, where the car's edges would cut the launcher's status bar and taskbar
+     * away. With the screen size set to squash, the display draws at the screen's shape and the
+     * stretcher scales it back over the kept part, as the car stretches it to its screen.
+     */
+    private fun desktopFrameFor(config: ServiceDiscovery.VideoConfig, width: Int, height: Int): DesktopFrame? {
+        val (pixelW, pixelH) = config.pixelSize() ?: return null
+        val m = marginsFor(config)
+        // marginsFor is in the config's pixels; the frame usually matches them.
+        val left = (m.left.toLong() * width / pixelW).toInt().coerceIn(0, width / 2 - 1)
+        val right = (m.right.toLong() * width / pixelW).toInt().coerceIn(0, width / 2 - 1)
+        val top = (m.top.toLong() * height / pixelH).toInt().coerceIn(0, height / 2 - 1)
+        val bottom = (m.bottom.toLong() * height / pixelH).toInt().coerceIn(0, height / 2 - 1)
+        val regionW = ((width - left - right) / 2 * 2).coerceAtLeast(2)
+        val regionH = ((height - top - bottom) / 2 * 2).coerceAtLeast(2)
+        val screen = CarSettings.screenSize.value
+        val (logW, logH) = if (screen != null && CarSettings.screenFit.value == ScreenFit.SQUASH) {
+            shapeWithin(regionW, regionH, screen) ?: (regionW to regionH)
+        } else {
+            regionW to regionH
+        }
+        return DesktopFrame(left, top, logW, logH, regionW, regionH)
+    }
+
+    /** [screen]'s shape inside a [regionW] x [regionH] region, in even pixels: the largest such rect. */
+    private fun shapeWithin(regionW: Int, regionH: Int, screen: ScreenSize): Pair<Int, Int>? {
+        if (screen.width <= 0 || screen.height <= 0) return null
+        val wider = screen.width.toLong() * regionH >= screen.height.toLong() * regionW
+        val shape = if (wider) {
+            regionW to (regionW.toLong() * screen.height / screen.width).toInt()
+        } else {
+            (regionH.toLong() * screen.width / screen.height).toInt() to regionH
+        }
+        return (shape.first / 2 * 2).coerceAtLeast(2) to (shape.second / 2 * 2).coerceAtLeast(2)
+    }
+
+    /**
      * The strips of the frame the car doesn't show: the head unit's own margins, or, when a screen
      * size is set to crop, whatever lies outside [screenShape]. The UI keeps out of them and taps
      * are measured from inside them.
@@ -1453,8 +1522,10 @@ class GearslipRunner(
         stretcher?.release()
         stretcher = null
         drawSize = null
-        val squashing = CarSettings.screenFit.value == ScreenFit.SQUASH
+        desktopFrame = null
         // A screen size set in Settings wins over the car's own pixel shape.
+        val desktop = CarSettings.desktopMode.value
+        val squashing = CarSettings.screenFit.value == ScreenFit.SQUASH
         val pixelShape = if (CarSettings.screenSize.value == null) config.pixelShapeSize() else null
         val shape = pixelShape ?: if (squashing) squashSize(config) else screenShape(width, height)
         val squash = shape != null && (squashing || pixelShape != null)
@@ -1483,6 +1554,12 @@ class GearslipRunner(
             val insets = marginsFor(config)
             CarEnvironment.setInsets(insets)
             if (insets != Insets.NONE) log.i("keeping the UI clear of the car's margins: $insets")
+        }
+        // Desktop mode has no car UI to keep itself clear of the frame's cropped margins: its
+        // display is made the size of the part of the frame the car keeps, and drawn there.
+        desktopFrame = if (desktop) desktopFrameFor(config, width, height) else null
+        desktopFrame?.let { f ->
+            log.i("desktop: display ${f.width}x${f.height} drawn at ${f.left},${f.top} in the ${width}x$height frame (${f.regionW}x${f.regionH} kept by the car)")
         }
 
         val useProjection = projection != null
@@ -1529,10 +1606,16 @@ class GearslipRunner(
                 val surface = source.inputSurface
                 if (projection != null && surface != null) {
                     // Squashed or not, the picture goes through it, which holds it until the car
-                    // has room for another frame.
-                    val (drawW, drawH) = shape?.takeIf { squash } ?: (width to height)
+                    // has room for another frame. Desktop mode's picture goes in the part of the
+                    // frame the car keeps, rather than over the whole frame.
+                    val df = desktopFrame
+                    val (drawW, drawH) = df?.let { it.width to it.height } ?: (shape?.takeIf { squash } ?: (width to height))
                     val stretch = FrameStretcher(
                         surface, drawW, drawH, width, height, videoFrameRate, ::hasRoomForFrame, ::onFrameDrawn,
+                        placeLeft = df?.left ?: 0,
+                        placeTop = df?.top ?: 0,
+                        placeWidth = df?.regionW ?: width,
+                        placeHeight = df?.regionH ?: height,
                     ).takeIf { it.start() }
                     stretcher = stretch
                     if (stretch != null) {

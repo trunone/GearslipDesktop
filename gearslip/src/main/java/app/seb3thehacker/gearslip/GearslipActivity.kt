@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import androidx.activity.ComponentActivity
@@ -20,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.car.app.CarToast
 import android.content.res.Configuration
 import app.seb3thehacker.gearslip.audio.AudioCaptureService
 import app.seb3thehacker.gearslip.audio.CarAudio
@@ -27,10 +29,20 @@ import app.seb3thehacker.gearslip.mirror.MirrorService
 import app.seb3thehacker.gearslip.mirror.PhoneMirror
 import app.seb3thehacker.gearslip.mirror.TouchRelayService
 import app.seb3thehacker.gearslip.car.CarEnvironment
+import app.seb3thehacker.gearslip.car.CarKeys
 import app.seb3thehacker.gearslip.car.CarSettings
+import app.seb3thehacker.gearslip.car.CarToasts
 import app.seb3thehacker.gearslip.car.CarUi
 import app.seb3thehacker.gearslip.car.Prefetch
+import app.seb3thehacker.gearslip.desktop.DesktopDisplay
+import app.seb3thehacker.gearslip.desktop.desktopDisplayDensity
+import app.seb3thehacker.gearslip.shizuku.ShizukuSetup
 import app.seb3thehacker.gearslip.stats.UsageStats
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import app.seb3thehacker.gearslip.ui.GearslipApp
 import app.seb3thehacker.gearslip.ui.GearslipTheme
 import java.io.FileInputStream
@@ -48,6 +60,8 @@ class GearslipActivity : ComponentActivity(), Projection {
         const val ACTION_CABLE_PERMISSION = "app.seb3thehacker.gearslip.CABLE_PERMISSION"
         /** Cable first: how long a car seen over Bluetooth waits for a cable before going wireless. */
         const val CABLE_GRACE_MS = 6_000L
+        /** How long the desktop display has to answer before the car UI is shown instead. */
+        const val DESKTOP_START_TIMEOUT_MS = 10_000L
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -58,6 +72,10 @@ class GearslipActivity : ComponentActivity(), Projection {
     private var wirelessSocket: java.net.Socket? = null
     private var runner: GearslipRunner? = null
     private var screenProjector: ScreenProjector? = null
+    /** The streamed launcher display, when desktop mode has taken the car's screen. */
+    private var desktop: DesktopDisplay? = null
+    /** Takes the car's Back and Home keys while the desktop display stands in for the car UI. */
+    private var desktopKeys: CoroutineScope? = null
     private var worker: Thread? = null
 
     /** The encoder's input Surface, kept so the car's picture can be switched to the mirror. */
@@ -252,6 +270,22 @@ class GearslipActivity : ComponentActivity(), Projection {
         CarAudio.appContext = applicationContext
         CarAudio.onConsentRequested = { runOnUiThread { requestAudioCapture() } }
 
+        // With the desktop display in place of the car UI, CarUi isn't there to take the car's
+        // Back and Home keys, so forward them to the launcher on the display. In the car UI they
+        // never reach this collector, because `desktop` is null.
+        desktopKeys = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope ->
+            scope.launch {
+                CarKeys.screenKeys.collect { key ->
+                    val display = desktop?.takeIf { it.active } ?: return@collect
+                    when (key) {
+                        CarKeys.ScreenKey.BACK -> press(display, KeyEvent.KEYCODE_BACK)
+                        CarKeys.ScreenKey.HOME -> press(display, KeyEvent.KEYCODE_HOME)
+                        else -> Unit
+                    }
+                }
+            }
+        }
+
         registerReceiver(detachReceiver, IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED), RECEIVER_NOT_EXPORTED)
         registerReceiver(cablePermissionReceiver, IntentFilter(ACTION_CABLE_PERMISSION), RECEIVER_NOT_EXPORTED)
         handleIntent(intent)
@@ -308,6 +342,9 @@ class GearslipActivity : ComponentActivity(), Projection {
         CarAudio.onConsentRequested = null
         CarAudio.release()
         PhoneMirror.requestStop()
+        stopDesktop()
+        desktopKeys?.cancel()
+        desktopKeys = null
         closeAccessory("Gearslip's screen on the phone closed")
         GearslipLog.flush()
     }
@@ -365,16 +402,84 @@ class GearslipActivity : ComponentActivity(), Projection {
         val target = surface ?: return
         screenProjector?.stop()
         screenProjector = null
+        stopDesktop()
         PhoneMirror.begin(token, target, frameWidth, frameHeight, frameDensity)
         if (PhoneMirror.active.value) PhoneMirror.launchPending(this) else showCarUi()
     }
 
+    /**
+     * Draws the car's screen: the streamed desktop display when desktop mode is on, otherwise
+     * Gearslip's car UI. Anything that fails on the way leaves the car UI up instead.
+     */
     private fun showCarUi() {
         val target = surface ?: return
-        if (screenProjector != null) return
+        if (screenProjector != null || desktop != null) return
+        if (CarSettings.desktopMode.value && startDesktop(target)) return
+        startCarUi(target)
+    }
+
+    private fun startCarUi(target: Surface) {
         val projector = ScreenProjector(this).also { screenProjector = it }
         // The frame's density, not frameDensity: that stays the car's own, for the phone mirror.
         projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { CarUi() }
+    }
+
+    /**
+     * Tries the desktop display on the encoder's surface. False when Shizuku isn't running and
+     * allowed, so the caller draws the car UI instead; a shell that doesn't answer or a launcher
+     * that doesn't come up falls back to the car UI from the callbacks.
+     */
+    private fun startDesktop(target: Surface): Boolean {
+        ShizukuSetup.refresh()
+        if (ShizukuSetup.state.value != ShizukuSetup.State.READY) {
+            GearslipLog.w("desktop: Shizuku is ${ShizukuSetup.state.value.name.lowercase()} - showing the car UI")
+            warnDesktopFallback(getString(R.string.car_desktop_fallback_shizuku))
+            return false
+        }
+        val display = DesktopDisplay(this)
+        desktop = display
+        val timer = Runnable {
+            if (desktop === display) {
+                GearslipLog.w("desktop: the shell didn't answer in time - showing the car UI")
+                desktop = null
+                display.stop()
+                warnDesktopFallback(getString(R.string.car_desktop_fallback_failed))
+                surface?.let { startCarUi(it) }
+            }
+        }
+        mainHandler.postDelayed(timer, DESKTOP_START_TIMEOUT_MS)
+        display.start(
+            target, frameWidth, frameHeight, desktopDisplayDensity(frameDensity),
+            onReady = { mainHandler.removeCallbacks(timer) },
+            onFailed = {
+                mainHandler.removeCallbacks(timer)
+                if (desktop === display) desktop = null
+                GearslipLog.w("desktop: the launcher didn't come up - showing the car UI")
+                warnDesktopFallback(getString(R.string.car_desktop_fallback_failed))
+                surface?.let { startCarUi(it) }
+            },
+        )
+        return true
+    }
+
+    /**
+     * Tells the driver, once the car UI is back, why desktop mode didn't appear: without it the
+     * switch looks like it did nothing when Shizuku isn't running or allowed.
+     */
+    private fun warnDesktopFallback(text: String) {
+        CarToasts.show(this, text, CarToast.LENGTH_LONG)
+    }
+
+    /** Ends the desktop display, if any, freeing the shell's display and its encoder surface. */
+    private fun stopDesktop() {
+        val display = desktop ?: return
+        desktop = null
+        display.stop()
+    }
+
+    private fun press(display: DesktopDisplay, keyCode: Int) {
+        display.key(keyCode, true)
+        display.key(keyCode, false)
     }
 
     /**
@@ -705,8 +810,11 @@ class GearslipActivity : ComponentActivity(), Projection {
             CarEnvironment.start(this)
             showCarUi()
             if (stepAsideOnVideo) stepAside()
-            app.seb3thehacker.gearslip.car.CarKeys.focusSink = { code, down ->
-                runOnUiThread { screenProjector?.dispatchKey(code, down) }
+            CarKeys.focusSink = { code, down ->
+                runOnUiThread {
+                    val display = desktop
+                    if (display != null && display.active) display.key(code, down) else screenProjector?.dispatchKey(code, down)
+                }
             }
         }
     }
@@ -715,8 +823,10 @@ class GearslipActivity : ComponentActivity(), Projection {
         // To the front of the main thread's queue: a touch waiting behind other work is lag the
         // driver feels, while the work it jumps ahead of can wait a frame.
         mainHandler.postAtFrontOfQueue {
+            val display = desktop
             // Mirroring drives one phone touch at a time, so it follows the first finger only.
             if (PhoneMirror.active.value) points.firstOrNull()?.let { relayTouch(action, it.x, it.y) }
+            else if (display != null && display.active) display.touch(action, actionIndex, points)
             else screenProjector?.dispatchTouch(action, actionIndex, points)
         }
     }
@@ -730,7 +840,8 @@ class GearslipActivity : ComponentActivity(), Projection {
         app.seb3thehacker.gearslip.car.CarServices.pausePhoneMedia()
         runOnUiThread {
             PhoneMirror.requestStop()
-            app.seb3thehacker.gearslip.car.CarKeys.focusSink = null
+            CarKeys.focusSink = null
+            stopDesktop()
             screenProjector?.stop()
             screenProjector = null
             surface = null

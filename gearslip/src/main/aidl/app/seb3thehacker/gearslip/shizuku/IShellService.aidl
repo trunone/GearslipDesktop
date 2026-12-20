@@ -19,6 +19,13 @@ interface IShellService {
     // Starts [component] (package/activity) on the display. Returns am's exit code.
     int launch(String component, int displayId) = 3;
 
+    // Starts the phone's default home screen (the system's chosen launcher) on the display. Returns am's exit code.
+    int launchHome(int displayId) = 14;
+
+    // A display of the kind the system runs its own launcher on (decorated / desktop-eligible),
+    // drawn into [surface]. Returns its id, or -1.
+    int createDesktopDisplay(in Surface surface, int width, int height, int densityDpi) = 15;
+
     // The package whose activity is on top of the display, or null when it's empty.
     String topPackage(int displayId) = 4;
 

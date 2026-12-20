@@ -72,6 +72,56 @@ class ShellService() : IShellService.Stub() {
     override fun launch(component: String, displayId: Int): Int =
         exec("am start --display $displayId -f 0x10000000 -n ${quote(component)}").first
 
+    /**
+     * A display the system treats like a real second screen, decorations and all, so the phone's
+     * default launcher can run on it. Flags follow scrcpy's virtual display with system
+     * decorations: on Android 17 and newer the display allows content mode switches instead of
+     * being own-content-only, which is what makes it desktop-eligible; older versions ask for
+     * the system decorations directly.
+     */
+    @SuppressLint("WrongConstant")
+    override fun createDesktopDisplay(surface: Surface, width: Int, height: Int, densityDpi: Int): Int {
+        val base = context ?: return -1
+        return runCatching {
+            val manager = DisplayManager::class.java.getDeclaredConstructor(Context::class.java)
+                .apply { isAccessible = true }
+                .newInstance(ShellContext(base))
+            // PUBLIC | PRESENTATION | SUPPORTS_TOUCH, and no ROTATES_WITH_CONTENT: the display
+            // keeps the car frame's orientation, and no app can turn it on its side.
+            var flags = (1 shl 0) or (1 shl 1) or (1 shl 6)
+            if (android.os.Build.VERSION.SDK_INT >= 37) {
+                flags = flags or (1 shl 17) // ALLOWS_CONTENT_MODE_SWITCH
+            } else {
+                flags = flags or (1 shl 3) or (1 shl 9) // OWN_CONTENT_ONLY | SHOULD_SHOW_SYSTEM_DECORATIONS
+            }
+            flags = flags or (1 shl 8) // DESTROY_CONTENT_ON_REMOVAL
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                flags = flags or (1 shl 10) or (1 shl 11) or (1 shl 12) or (1 shl 13) // TRUSTED | OWN_DISPLAY_GROUP | ALWAYS_UNLOCKED | TOUCH_FEEDBACK_DISABLED
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                flags = flags or (1 shl 14) or (1 shl 15) // OWN_FOCUS | DEVICE_DISPLAY_GROUP
+            }
+            val display = manager.createVirtualDisplay("gearslip-desktop", width, height, densityDpi, surface, flags)
+            synchronized(displays) { displays[display.display.displayId] = display }
+            display.display.displayId
+        }.getOrElse {
+            System.err.println("gearslip shell: createDesktopDisplay failed: $it")
+            -1
+        }
+    }
+
+    /**
+     * The system's chosen home screen on the display. Resolved to its component first: starting
+     * the HOME intent itself brought the phone's own home task to the front, taking the phone
+     * off Gearslip, while an explicit component starts on the display like any other app.
+     */
+    override fun launchHome(displayId: Int): Int {
+        val resolved = exec("cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME").second
+        val component = resolved.lineSequence().map { it.trim() }
+            .lastOrNull { it.contains('/') && !it.contains(' ') } ?: return -1
+        return launch(component, displayId)
+    }
+
     override fun topPackage(displayId: Int): String? {
         // Each display's block starts "Display #N"; its resumed activity names the package.
         var inDisplay = false

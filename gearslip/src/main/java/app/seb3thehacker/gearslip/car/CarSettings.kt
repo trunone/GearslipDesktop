@@ -88,6 +88,7 @@ private const val KEY_LOCATION_WARNING = "car_location_warning"
     private const val KEY_PLAYER_TITLE = "car_player_title"
     private const val KEY_PLAYER_LEFT = "car_player_left"
     private const val KEY_NAV_MIC = "car_nav_mic"
+    private const val KEY_DESKTOP_MODE = "car_desktop_mode"
 private const val KEY_APP_COLORS = "car_app_colors"
     private const val KEY_DEFAULT_HIDDEN = "car_default_hidden"
     private const val KEY_THEME = "car_app_theme"
@@ -150,6 +151,7 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     private val playerTitleFlow = MutableStateFlow(false)
     private val playerLeftFlow = MutableStateFlow(false)
     private val navMicFlow = MutableStateFlow(true)
+    private val desktopModeFlow = MutableStateFlow(true)
     private val appColorsFlow = MutableStateFlow(true)
     private val themeFlow = MutableStateFlow(AppTheme.PHONE)
     val appTheme: StateFlow<AppTheme> = themeFlow
@@ -401,6 +403,14 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     /** The assistant's mic button in the nav bar. Off hides only the button: the car's voice key still works. */
     val navMic: StateFlow<Boolean> = navMicFlow
 
+    /**
+     * Instead of Gearslip's car UI, the car screen streams a display of its own running the
+     * phone's default launcher, with touch, keys and sound as usual. Needs Shizuku: the shell
+     * makes the display and starts the launcher on it. On by default; without Shizuku the car
+     * keeps Gearslip's own car UI.
+     */
+    val desktopMode: StateFlow<Boolean> = desktopModeFlow
+
     /** Nav bar buttons, the Apps page and app screens wear the colour each app's icon is drawn on. */
     val appColors: StateFlow<Boolean> = appColorsFlow
 
@@ -598,6 +608,7 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         playerTitleFlow.value = AppSettings.getString(app, KEY_PLAYER_TITLE, "false") == "true"
         playerLeftFlow.value = AppSettings.getString(app, KEY_PLAYER_LEFT, "false") == "true"
         navMicFlow.value = AppSettings.getString(app, KEY_NAV_MIC, "true") == "true"
+        desktopModeFlow.value = AppSettings.getString(app, KEY_DESKTOP_MODE, "true") == "true"
         appColorsFlow.value = AppSettings.getString(app, KEY_APP_COLORS, "true") == "true"
         pipeAudioFlow.value = AppSettings.getString(app, KEY_PIPE_AUDIO, "true") == "true"
         // Until the driver sets it, on for USB audio and off for Bluetooth, where the map app's
@@ -724,6 +735,11 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     fun setNavMic(on: Boolean) {
         navMicFlow.value = on
         AppSettings.putString(app, KEY_NAV_MIC, on.toString())
+    }
+
+    fun setDesktopMode(on: Boolean) {
+        desktopModeFlow.value = on
+        AppSettings.putString(app, KEY_DESKTOP_MODE, on.toString())
     }
 
     fun setPlayerLeft(on: Boolean) {

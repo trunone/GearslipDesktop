@@ -504,6 +504,7 @@ private fun GroupRows(group: CarGroup) {
     val playerTitle by CarSettings.playerTitle.collectAsState()
     val playerLeft by CarSettings.playerLeft.collectAsState()
     val navMic by CarSettings.navMic.collectAsState()
+    val desktopMode by CarSettings.desktopMode.collectAsState()
 val appColors by CarSettings.appColors.collectAsState()
     val theme by CarSettings.appTheme.collectAsState()
     val uiTheme by CarSettings.uiTheme.collectAsState()
@@ -621,6 +622,14 @@ val appColors by CarSettings.appColors.collectAsState()
         }
         CarGroup.BROWSER -> BrowserSettingsRows { WebPageRow() }
         CarGroup.MORE -> {
+            Toggle(
+                stringResource(R.string.car_desktop_mode),
+                desktopMode,
+                CarSettings::setDesktopMode,
+                note = stringResource(R.string.car_desktop_mode_note),
+            )
+            if (desktopMode) DesktopModeShizukuWarning()
+            SettingsDivider()
             Toggle(
                 stringResource(R.string.car_cluster_video),
                 clusterVideo,
@@ -846,6 +855,42 @@ private fun Toggle(title: String, on: Boolean, onChange: (Boolean) -> Unit, note
         subtitle = note,
         trailing = { Switch(checked = on, onCheckedChange = null) },
     )
+}
+
+/**
+ * Shown under Desktop mode while Shizuku isn't ready to make the display: what's missing, and
+ * the step this phone can take about it. Until it's done the car keeps Gearslip's own car UI.
+ */
+@Composable
+private fun DesktopModeShizukuWarning() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val state by app.seb3thehacker.gearslip.shizuku.ShizukuSetup.state.collectAsState()
+    LaunchedEffect(Unit) { app.seb3thehacker.gearslip.shizuku.ShizukuSetup.refresh() }
+    val warning = app.seb3thehacker.gearslip.desktop.desktopShizukuWarning(state)
+    if (warning == 0) return
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(warning),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+        when (state) {
+            app.seb3thehacker.gearslip.shizuku.ShizukuSetup.State.MISSING ->
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { GearslipLinks.open(context, "https://shizuku.rikka.app") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.shizuku_get)) }
+            app.seb3thehacker.gearslip.shizuku.ShizukuSetup.State.NEEDS_PERMISSION ->
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { app.seb3thehacker.gearslip.shizuku.ShizukuSetup.setUp() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.shizuku_set_up)) }
+            else -> Unit
+        }
+    }
 }
 
 /** The page the car's Browser app opens, typed here instead of on the car's keyboard. */

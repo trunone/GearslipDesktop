@@ -1109,6 +1109,12 @@
     <string name="car_app_colors_note">Nav bar buttons, the Apps page and app screens take the color of each app\'s icon.</string>
     <string name="car_nav_mic">Mic button</string>
     <string name="car_nav_mic_note">The assistant\'s button in the nav bar. The car\'s own voice button works either way.</string>
+    <string name="car_desktop_mode">Desktop mode</string>
+    <string name="car_desktop_mode_note">The car\'s screen shows your phone\'s home screen instead of Gearslip\'s car UI. Needs Shizuku. Switch it off on the phone and reconnect to return.</string>
+    <string name="car_desktop_shizuku_missing">Desktop mode needs the free Shizuku app. Install it, start it and allow Gearslip, or the car keeps Gearslip\'s own car UI.</string>
+    <string name="car_desktop_shizuku_permission">Allow Gearslip to use Shizuku, or the car keeps Gearslip\'s own car UI.</string>
+    <string name="car_desktop_fallback_shizuku">Desktop mode needs Shizuku running and allowed. Showing Gearslip for now.</string>
+    <string name="car_desktop_fallback_failed">Desktop mode couldn\'t start. Showing Gearslip for now.</string>
     <string name="car_apps_add">Add an app</string>
     <string name="car_apps_add_note">For an app the car doesn\'t list: its music plays through Gearslip\'s player, or its messages show on the Messages screen.</string>
     <string name="car_apps_add_pick">Choose an app</string>

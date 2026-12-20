@@ -48,7 +48,17 @@ class FrameStretcher(
     private val hasRoom: (repeat: Boolean) -> Boolean,
     /** A frame is going to the encoder. */
     private val onDrawn: () -> Unit,
+    /**
+     * Where in the encoder frame the picture is drawn, in top-left pixels: the rest of the frame
+     * is black. By default it covers (and so stretches to fill) the whole frame.
+     */
+    private val placeLeft: Int = 0,
+    private val placeTop: Int = 0,
+    private val placeWidth: Int = outWidth,
+    private val placeHeight: Int = outHeight,
 ) {
+    private val coversWholeFrame: Boolean
+        get() = placeLeft == 0 && placeTop == 0 && placeWidth == outWidth && placeHeight == outHeight
 
     private val thread = HandlerThread("gearslip-stretch").apply { start() }
     private val handler = Handler(thread.looper)
@@ -171,7 +181,11 @@ class FrameStretcher(
             setOnFrameAvailableListener({ take() }, handler)
         }
         input = Surface(texture)
-        GearslipLog.i("stretch: drawing ${width}x$height, stretched to fill ${outWidth}x$outHeight")
+        if (coversWholeFrame) {
+            GearslipLog.i("stretch: drawing ${width}x$height, stretched to fill ${outWidth}x$outHeight")
+        } else {
+            GearslipLog.i("stretch: drawing ${width}x$height at ${placeLeft},${placeTop} into ${placeWidth}x$placeHeight of the ${outWidth}x$outHeight frame")
+        }
     }
 
     /** The display drew: take its picture now, so it never waits for the encoder. */
@@ -226,7 +240,14 @@ class FrameStretcher(
         val tex = texture ?: return
         runCatching {
             tex.getTransformMatrix(transform)
-            GLES20.glViewport(0, 0, outWidth, outHeight)
+            if (!coversWholeFrame) {
+                // Clear the whole frame black, then draw the picture only where it goes. GL counts
+                // rows from the bottom; [placeTop] counts them from the top.
+                GLES20.glViewport(0, 0, outWidth, outHeight)
+                GLES20.glClearColor(0f, 0f, 0f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            }
+            GLES20.glViewport(placeLeft, outHeight - placeTop - placeHeight, placeWidth, placeHeight)
             GLES20.glUseProgram(program)
             val position = GLES20.glGetAttribLocation(program, "aPosition")
             val coord = GLES20.glGetAttribLocation(program, "aCoord")

@@ -73,6 +73,8 @@ fun CarSettingsScreen() {
     val playerTitle by CarSettings.playerTitle.collectAsState()
     val playerLeft by CarSettings.playerLeft.collectAsState()
     val navMic by CarSettings.navMic.collectAsState()
+    val desktopMode by CarSettings.desktopMode.collectAsState()
+    val shizuku by app.seb3thehacker.gearslip.shizuku.ShizukuSetup.state.collectAsState()
             val appColors by CarSettings.appColors.collectAsState()
     val theme by CarSettings.appTheme.collectAsState()
     val uiTheme by CarSettings.uiTheme.collectAsState()
@@ -87,6 +89,7 @@ fun CarSettingsScreen() {
     var chosen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     androidx.compose.runtime.LaunchedEffect(chosen) { listState.scrollToItem(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { app.seb3thehacker.gearslip.shizuku.ShizukuSetup.refresh() }
     Row(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp)) {
     SettingsRail(listOf(stringResource(R.string.car_group_screen), stringResource(R.string.car_group_nav_bar), stringResource(R.string.car_group_sound), stringResource(R.string.car_group_warnings), stringResource(R.string.car_group_more)), chosen) { chosen = it }
         LazyColumn(
@@ -252,6 +255,21 @@ fun CarSettingsScreen() {
                     // Set-up settings (speech, the browser's start page, experimental features)
                     // stay on the phone: they're set once, parked, not glanced at while driving.
                     item { Group(stringResource(R.string.car_group_more)) }
+                    item {
+                        SwitchRow(stringResource(R.string.car_desktop_mode), stringResource(R.string.car_desktop_mode_note), desktopMode) { CarSettings.setDesktopMode(it) }
+                    }
+                    // Without Shizuku running and allowed the car falls back to this UI: say so.
+                    if (desktopMode) {
+                        val warning = app.seb3thehacker.gearslip.desktop.desktopShizukuWarning(shizuku)
+                        if (warning != 0) item {
+                            Text(
+                                stringResource(warning),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                    }
                     item {
                         SwitchRow(stringResource(R.string.car_cluster_video), stringResource(R.string.car_cluster_video_note), clusterVideo) { CarSettings.setClusterVideoEnabled(it) }
                     }

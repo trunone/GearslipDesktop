@@ -48,6 +48,9 @@ import app.seb3thehacker.gearslip.ScreenProjector
 import app.seb3thehacker.gearslip.TouchPoint
 import app.seb3thehacker.gearslip.car.CarEnvironment
 import app.seb3thehacker.gearslip.car.CarUi
+import app.seb3thehacker.gearslip.desktop.DesktopDisplay
+import app.seb3thehacker.gearslip.desktop.desktopDisplayDensity
+import app.seb3thehacker.gearslip.desktop.desktopShizukuWarning
 
 /**
  * Runs the real car UI on the bench and shows it on the phone.
@@ -86,18 +89,22 @@ fun CarPreviewScreen(onBack: () -> Unit) {
 
     // A launcher already shows the car UI on this screen, and two of it can't run at once.
     val launcher by app.seb3thehacker.gearslip.car.LauncherMode.active.collectAsStateWithLifecycle()
+    // With desktop mode on, the car gets the streamed launcher display instead of the car UI, so
+    // the preview shows that (see [DesktopPreviewFrame]) rather than a car UI the car won't get.
+    val desktopMode by app.seb3thehacker.gearslip.car.CarSettings.desktopMode.collectAsStateWithLifecycle()
 
     // Held here, not in the frame, so turning the phone between the two layouts keeps the car UI running.
-    val projector = if (launcher) null else rememberCarProjector(width, height, density, "gearslip-preview") {
+    val projector = if (launcher || desktopMode) null else rememberCarProjector(width, height, density, "gearslip-preview") {
         CompositionLocalProvider(app.seb3thehacker.gearslip.car.LocalCarPreview provides true) { CarUi() }
     }
 
     // The frame is drawn the same way in both layouts; only what surrounds it differs.
     val frameContent: @Composable (Modifier) -> Unit = { modifier ->
-        if (projector == null) {
-            Text(stringResource(R.string.preview_is_home), modifier)
-        } else {
-            CarFrame(projector, width, height, modifier.aspectRatio(width.toFloat() / height))
+        when {
+            launcher -> Text(stringResource(R.string.preview_is_home), modifier)
+            desktopMode -> DesktopPreviewFrame(width, height, density, modifier.aspectRatio(width.toFloat() / height))
+            projector == null -> Text(stringResource(R.string.preview_is_home), modifier)
+            else -> CarFrame(projector, width, height, modifier.aspectRatio(width.toFloat() / height))
         }
     }
 
@@ -117,8 +124,9 @@ fun CarPreviewScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
+            val shownDensity = if (desktopMode) desktopDisplayDensity(density) else density
             Text(
-                "${width}x$height @ ${density}dpi - touches go to the car UI",
+                "${width}x$height @ ${shownDensity}dpi - touches go to the car UI",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -206,6 +214,103 @@ internal fun CarFrame(projector: ScreenProjector, width: Int, height: Int, modif
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
+ * The desktop display (see [DesktopDisplay]) in the preview frame: a SurfaceView stands in for
+ * the encoder's Surface, the Shizuku shell makes it a display with the phone's default launcher
+ * on it, and touches are scaled to the frame and sent the way the car's are. Shows a note if the
+ * display can't start, such as when Shizuku isn't running or allowed.
+ */
+@Composable
+private fun DesktopPreviewFrame(width: Int, height: Int, density: Int, modifier: Modifier) {
+    val context = LocalContext.current
+    var viewSize by remember { mutableStateOf(0 to 0) }
+    var surface by remember { mutableStateOf<android.view.Surface?>(null) }
+    var display by remember { mutableStateOf<DesktopDisplay?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val shizuku by app.seb3thehacker.gearslip.shizuku.ShizukuSetup.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { app.seb3thehacker.gearslip.shizuku.ShizukuSetup.refresh() }
+    val warning = desktopShizukuWarning(shizuku)
+    // The desktop display follows the density options the same way the car's own display does.
+    val displayDensity = desktopDisplayDensity(density)
+
+    // The display exists only while there is a surface to draw on and Shizuku can make one; when
+    // Shizuku isn't ready, the warning below says what's missing instead of a blank frame.
+    DisposableEffect(surface, warning, width, height, displayDensity) {
+        val target = surface
+        failed = false
+        val next = if (target != null && warning == 0) DesktopDisplay(context).also { display = it } else null
+        if (next != null && target != null) {
+            next.start(target, width, height, displayDensity, onReady = {}, onFailed = { failed = true })
+        }
+        onDispose {
+            next?.stop()
+            if (display === next) display = null
+        }
+    }
+    Box(
+        modifier
+            .background(Color.Black)
+            .onSizeChanged { viewSize = it.width to it.height }
+            .pointerInteropFilter { event ->
+                val d = display ?: return@pointerInteropFilter true
+                val (viewWidth, viewHeight) = viewSize
+                if (viewWidth > 0 && viewHeight > 0) {
+                    d.touch(
+                        event.actionMasked.toCarAction(),
+                        event.actionIndex,
+                        List(event.pointerCount) { i ->
+                            TouchPoint(
+                                event.getPointerId(i),
+                                event.getX(i) * width / viewWidth,
+                                event.getY(i) * height / viewHeight,
+                            )
+                        },
+                    )
+                }
+                true
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.runtime.key(width, height, density) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { viewContext ->
+                    android.view.SurfaceView(viewContext).apply {
+                        holder.setFixedSize(width, height)
+                        holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                            override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                                surface = holder.surface
+                            }
+
+                            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, w: Int, h: Int) {
+                                surface = holder.surface
+                            }
+
+                            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                                surface = null
+                            }
+                        })
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        when {
+            warning != 0 -> Text(
+                stringResource(warning),
+                Modifier.padding(24.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            failed -> Text(
+                stringResource(R.string.native_app_failed),
+                Modifier.padding(16.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
