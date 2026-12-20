@@ -108,7 +108,7 @@ Check that your copy of Gearslip is genuine with
 with the output of `apksigner verify --print-certs`.
 
 ```
-app.seb3thehacker.gearslipdesktop
+com.github.trunone.gearslipdesktop
 4C:C5:6E:BD:D1:3A:54:D2:60:EC:A9:B7:E2:B2:AE:6B:30:E2:F2:25:BF:DA:8F:50:8F:07:09:ED:F0:84:94:8B
 ```
 

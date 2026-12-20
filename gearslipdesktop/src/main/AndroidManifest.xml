@@ -108,9 +108,9 @@
       bind it and read what it shows (docs/BUILDING_APPS.md, "Gearslip apps").
     -->
     <permission
-        android:name="app.seb3thehacker.gearslipdesktop.permission.BIND_APP"
+        android:name="com.github.trunone.gearslipdesktop.permission.BIND_APP"
         android:protectionLevel="signature" />
-    <uses-permission android:name="app.seb3thehacker.gearslipdesktop.permission.BIND_APP" />
+    <uses-permission android:name="com.github.trunone.gearslipdesktop.permission.BIND_APP" />
 
     <uses-feature android:name="android.hardware.usb.accessory" android:required="true" />
 
@@ -125,7 +125,7 @@
     <package android:name="foundation.e.apps" />
     <!-- Apps written for Gearslip's own app protocol (docs/BUILDING_APPS.md, "Gearslip apps"). -->
     <intent>
-        <action android:name="app.seb3thehacker.gearslipdesktop.APP" />
+        <action android:name="com.github.trunone.gearslipdesktop.APP" />
     </intent>
     <intent>
         <action android:name="android.intent.action.MAIN" />
@@ -162,7 +162,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="${appLabel}"
         android:supportsRtl="true"
-        android:manageSpaceActivity="app.seb3thehacker.gearslipdesktop.ui.ManageSpaceActivity"
+        android:manageSpaceActivity="com.github.trunone.gearslipdesktop.ui.ManageSpaceActivity"
         android:theme="@style/Theme.Gearslip">
 
         <!-- How Shizuku hands Gearslip its binder. Only Shizuku, running as the system, can call it. -->
@@ -288,7 +288,7 @@
             android:name=".car.AssistantLinkReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="app.seb3thehacker.gearslipdesktop.action.COMMAND" />
+                <action android:name="com.github.trunone.gearslipdesktop.action.COMMAND" />
             </intent-filter>
         </receiver>
 
@@ -306,7 +306,7 @@
                 <data android:scheme="gearslip" android:host="command" />
             </intent-filter>
             <intent-filter>
-                <action android:name="app.seb3thehacker.gearslipdesktop.action.COMMAND" />
+                <action android:name="com.github.trunone.gearslipdesktop.action.COMMAND" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

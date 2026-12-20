@@ -61,11 +61,11 @@ val gitVersion: GitVersion = run {
 layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("gearslipdesktop"))
 
 android {
-    namespace = "app.seb3thehacker.gearslipdesktop"
+    namespace = "com.github.trunone.gearslipdesktop"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "app.seb3thehacker.gearslipdesktop"
+        applicationId = "com.github.trunone.gearslipdesktop"
         minSdk = 31
         targetSdk = 37
         versionCode = gitVersion.code

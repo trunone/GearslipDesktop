@@ -13,4 +13,4 @@
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 
 # Shizuku starts the shell service in its own process by class name, with no caller R8 can see.
--keep class app.seb3thehacker.gearslipdesktop.shizuku.ShellService { <init>(...); *; }
+-keep class com.github.trunone.gearslipdesktop.shizuku.ShellService { <init>(...); *; }

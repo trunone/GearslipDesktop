@@ -13,7 +13,7 @@ Write a templated app when your app fits the Car App Library's templates, becaus
 and it also runs on Android Auto. Write a media app when you ship audio. Write a Gearslip app
 when you want a screen the Car App Library cannot describe.
 
-Gearslip's package name is `app.seb3thehacker.gearslipdesktop`. It declares
+Gearslip's package name is `com.github.trunone.gearslipdesktop`. It declares
 `android.car.permission.TEMPLATE_RENDERER`.
 
 ---
@@ -39,7 +39,7 @@ entry:
 ```xml
 <!-- res/values/arrays.xml -->
 <array name="hosts_allowlist">
-    <item>4cc56ebdd13a54d260eca9b7e2b2ae6b30e2f225bfda8f508f0709edf084948b,app.seb3thehacker.gearslipdesktop</item>
+    <item>4cc56ebdd13a54d260eca9b7e2b2ae6b30e2f225bfda8f508f0709edf084948b,com.github.trunone.gearslipdesktop</item>
 </array>
 ```
 
@@ -273,19 +273,19 @@ protocol version it speaks:
 <service
     android:name=".GearslipService"
     android:exported="true"
-    android:permission="app.seb3thehacker.gearslipdesktop.permission.BIND_APP">
+    android:permission="com.github.trunone.gearslipdesktop.permission.BIND_APP">
     <intent-filter>
-        <action android:name="app.seb3thehacker.gearslipdesktop.APP" />
+        <action android:name="com.github.trunone.gearslipdesktop.APP" />
     </intent-filter>
     <meta-data
-        android:name="app.seb3thehacker.gearslipdesktop.version"
+        android:name="com.github.trunone.gearslipdesktop.version"
         android:value="1" />
 </service>
 ```
 
 Gearslip scans for these services once per car session and shows each one as a tile in the
 launcher, under your application's own label and icon. To override either on the car screen, add
-`app.seb3thehacker.gearslipdesktop.label` or `app.seb3thehacker.gearslipdesktop.icon`.
+`com.github.trunone.gearslipdesktop.label` or `com.github.trunone.gearslipdesktop.icon`.
 
 Gearslip binds to any app that declares this service. It asks the driver for nothing, exactly as
 a head unit asks nothing before running an Android Auto app.
@@ -314,14 +314,14 @@ Then extend `GearslipAppService` and return a screen from `onGetScreen`. The SDK
 uses every part of version 1.
 
 To write the binder side yourself, copy these files into
-`src/main/aidl/app/seb3thehacker/gearslipdesktop/api/`.
+`src/main/aidl/com/github/trunone/gearslipdesktop/api/`.
 
 ```aidl
 // IGearslipApp.aidl
-package app.seb3thehacker.gearslipdesktop.api;
+package com.github.trunone.gearslipdesktop.api;
 
-import app.seb3thehacker.gearslipdesktop.api.IGearslipHost;
-import app.seb3thehacker.gearslipdesktop.api.IScreenCallback;
+import com.github.trunone.gearslipdesktop.api.IGearslipHost;
+import com.github.trunone.gearslipdesktop.api.IScreenCallback;
 
 interface IGearslipApp {
     /** Return the highest version both sides speak. Gearslip passes the version it offers. */
@@ -341,7 +341,7 @@ interface IGearslipApp {
 
 ```aidl
 // IGearslipHost.aidl
-package app.seb3thehacker.gearslipdesktop.api;
+package com.github.trunone.gearslipdesktop.api;
 
 interface IGearslipHost {
     /** Tell Gearslip the screen changed. It calls getScreen again. */
@@ -363,7 +363,7 @@ interface IGearslipHost {
 
 ```aidl
 // IScreenCallback.aidl
-package app.seb3thehacker.gearslipdesktop.api;
+package com.github.trunone.gearslipdesktop.api;
 
 interface IScreenCallback {
     void onScreen(String screenJson);
@@ -503,7 +503,7 @@ way, so no app can dial out through it.
 Send a broadcast, which suits automation apps:
 
 ```
-am broadcast -a app.seb3thehacker.gearslipdesktop.action.COMMAND -e text "play jazz"
+am broadcast -a com.github.trunone.gearslipdesktop.action.COMMAND -e text "play jazz"
 ```
 
 Or open a link, which suits assistants:
@@ -525,10 +525,10 @@ Add these lines to `<application>`:
 
 ```xml
 <meta-data
-    android:name="app.seb3thehacker.gearslipdesktop.works_with"
+    android:name="com.github.trunone.gearslipdesktop.works_with"
     android:value="true" />
 <meta-data
-    android:name="app.seb3thehacker.gearslipdesktop.about"
+    android:name="com.github.trunone.gearslipdesktop.about"
     android:resource="@string/gearslip_about" />
 ```
 
