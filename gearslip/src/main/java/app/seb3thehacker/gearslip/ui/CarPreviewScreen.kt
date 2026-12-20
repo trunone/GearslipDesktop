@@ -126,7 +126,7 @@ fun CarPreviewScreen(onBack: () -> Unit) {
             )
             val shownDensity = if (desktopMode) desktopDisplayDensity(density) else density
             Text(
-                "${width}x$height @ ${shownDensity}dpi - touches go to the car UI",
+                "${width}x$height @ ${shownDensity}dpi - touches go to ${if (desktopMode) "the desktop" else "the car UI"}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

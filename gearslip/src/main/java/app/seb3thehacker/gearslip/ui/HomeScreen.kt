@@ -86,6 +86,7 @@ fun HomeScreen(
     val status by SessionStatus.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val workedCar by remember { WorkedPrompt.pending(context) }.collectAsStateWithLifecycle()
+    val desktopMode by CarSettings.desktopMode.collectAsStateWithLifecycle()
     val live = status.phase == SessionStatus.Phase.CONNECTING ||
         status.phase == SessionStatus.Phase.PROJECTING
 
@@ -111,9 +112,11 @@ fun HomeScreen(
                     Spacer(Modifier.height(16.dp))
                     StatusCard(status, onOpenCarGroup)
                     if (live) BluetoothMissingCard()
-                    if (live) BackgroundLocationCard()
+                    // The car's map and the voice models belong to Gearslip's car UI; desktop
+                    // mode runs the phone's own apps, which ask for what they need themselves.
+                    if (live && !desktopMode) BackgroundLocationCard()
                     BluetoothAddressCard()
-                    VoiceDownloadCard()
+                    if (!desktopMode) VoiceDownloadCard()
                     // The first drive that worked asks once to share it, right under the result.
                     val car = workedCar
                     if (car != null && !live) {

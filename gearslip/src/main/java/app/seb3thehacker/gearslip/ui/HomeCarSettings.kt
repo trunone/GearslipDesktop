@@ -286,6 +286,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
     val experimental by CarSettings.experimentalFeaturesEnabled.collectAsState()
     val browserEngine by app.seb3thehacker.gearslip.browser.BrowserSettings.searchEngine.collectAsState()
     val browserAdBlock by app.seb3thehacker.gearslip.browser.BrowserSettings.adBlock.collectAsState()
+    val desktopMode by CarSettings.desktopMode.collectAsState()
 
     val opens = openChoices()
     val sizes = sizeChoices()
@@ -301,18 +302,20 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
         CarGroup.APPS -> listOf(str(R.string.car_apps_sub))
         CarGroup.FAVOURITES -> favourites.map { it.name.substringBefore(' ').ifBlank { it.number } }
             .ifEmpty { listOf(str(R.string.favourites_sub)) }
-        CarGroup.SCREEN -> listOf(opens.label(open), sizes.label(scale), themes.label(theme))
+        CarGroup.SCREEN -> if (desktopMode) listOf(sizes.label(scale)) else listOf(opens.label(open), sizes.label(scale), themes.label(theme))
         CarGroup.NAV_BAR -> listOf(navBars.label(navBar), str(if (playerLeft) R.string.summary_player_left else R.string.summary_player_right))
-        CarGroup.SOUND -> listOf(
-            str(
-                when (CarSettings.audioRoute(pipeAudio, shizukuAudio)) {
-                    CarSettings.AudioRoute.BLUETOOTH -> R.string.summary_bluetooth_audio
-                    CarSettings.AudioRoute.GEARSLIP -> R.string.summary_usb_audio
-                    CarSettings.AudioRoute.SHIZUKU -> R.string.summary_shizuku_audio
-                },
-            ),
-            str(if (speakDirections) R.string.summary_directions_on else R.string.summary_directions_off),
-        )
+        CarGroup.SOUND -> buildList {
+            add(
+                str(
+                    when (CarSettings.audioRoute(pipeAudio, shizukuAudio)) {
+                        CarSettings.AudioRoute.BLUETOOTH -> R.string.summary_bluetooth_audio
+                        CarSettings.AudioRoute.GEARSLIP -> R.string.summary_usb_audio
+                        CarSettings.AudioRoute.SHIZUKU -> R.string.summary_shizuku_audio
+                    },
+                ),
+            )
+            if (!desktopMode) add(str(if (speakDirections) R.string.summary_directions_on else R.string.summary_directions_off))
+        }
         CarGroup.CONNECTION -> connectionSummary(context)
         CarGroup.PLACES -> places.mapIndexedNotNull { i, place ->
             when {
@@ -345,19 +348,27 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             modifier = Modifier.padding(start = 4.dp),
         )
         SettingsCard {
-            CarGroup.entries.filter { !it.isApp }.forEachIndexed { i, group ->
-                if (i > 0) SettingsDivider()
-                SettingsRow(
-                    stringResource(group.title),
-                    Modifier.clickable { onOpen(group) },
-                    subtitle = summary(group),
-                    icon = group.icon,
-                    trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                )
-            }
+            CarGroup.entries
+                .filter { !it.isApp }
+                // Desktop mode shows the phone's own launcher, not Gearslip's car UI: only the
+                // settings that still reach it stay.
+                .filter { !desktopMode || it in DESKTOP_GROUPS }
+                .forEachIndexed { i, group ->
+                    if (i > 0) SettingsDivider()
+                    SettingsRow(
+                        stringResource(group.title),
+                        Modifier.clickable { onOpen(group) },
+                        subtitle = summary(group),
+                        icon = group.icon,
+                        trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                    )
+                }
         }
     }
 }
+
+/** The car groups whose settings still reach the car in desktop mode. */
+private val DESKTOP_GROUPS = setOf(CarGroup.SCREEN, CarGroup.SOUND, CarGroup.CONNECTION, CarGroup.MORE)
 
 /** Which link Gearslip tries first, and any that are switched off. */
 private fun connectionSummary(context: android.content.Context): List<String> {
@@ -391,12 +402,15 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
             )
         },
     ) { padding ->
+        val desktopMode by CarSettings.desktopMode.collectAsState()
         Column(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp)
                 .verticalScroll(androidx.compose.foundation.rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (!group.isApp) SettingsCard { GroupRows(group) }
+            // SOUND holds only car-UI voice settings there; desktop mode just has the audio route
+            // in its own card below.
+            if (!group.isApp && !(desktopMode && group == CarGroup.SOUND)) SettingsCard { GroupRows(group) }
             // The bigger pieces each keep their own card: the car screen's size and the preview's,
             // and the two voice models with their downloads.
             when (group) {
@@ -421,12 +435,13 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
                 }
                 CarGroup.SOUND -> {
                     CarAudioSection()
-                    VoiceModelSection()
+                    if (!desktopMode) VoiceModelSection()
                 }
                 else -> Unit
             }
             // The car's own Settings has no list of apps, and connecting is set up on the phone.
-            if (!group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES) Text(
+            // Desktop mode shows the phone's launcher, so there is no car Settings to match.
+            if (!desktopMode && !group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES) Text(
                 stringResource(R.string.car_group_same),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -523,8 +538,12 @@ val appColors by CarSettings.appColors.collectAsState()
         CarGroup.APPS -> AppRows()
         CarGroup.FAVOURITES -> FavouriteRows()
         CarGroup.SCREEN -> {
-            Choice(stringResource(R.string.car_open_on_connect), openChoices(), open, CarSettings::setOpenOnConnect)
-            SettingsDivider()
+            // Desktop mode draws the phone's own launcher, so Gearslip's car-UI appearance and
+            // map-size options do nothing there; only the display size, encoder and touch stay.
+            if (!desktopMode) {
+                Choice(stringResource(R.string.car_open_on_connect), openChoices(), open, CarSettings::setOpenOnConnect)
+                SettingsDivider()
+            }
             Choice(stringResource(R.string.car_size), sizeChoices(), scale, CarSettings::setScale)
             SettingsDivider()
             var customDensity by remember { mutableStateOf(false) }
@@ -539,29 +558,33 @@ val appColors by CarSettings.appColors.collectAsState()
                     customDensity = false
                 }
             }
-            SettingsDivider()
-            Choice(
-                stringResource(R.string.car_map_size), mapSizeChoices(), mapSize, CarSettings::setMapAppSize,
-                note = stringResource(R.string.car_map_size_note),
-            )
-            SettingsDivider()
-            Choice(stringResource(R.string.car_app_theme), themeChoices(), theme, CarSettings::setAppTheme)
-            SettingsDivider()
-            if (theme != AppTheme.LIGHT) {
-                Choice(stringResource(R.string.car_dark_mode), darkChoices(), darkStyle, CarSettings::setDarkStyle)
+            if (!desktopMode) {
                 SettingsDivider()
+                Choice(
+                    stringResource(R.string.car_map_size), mapSizeChoices(), mapSize, CarSettings::setMapAppSize,
+                    note = stringResource(R.string.car_map_size_note),
+                )
+                SettingsDivider()
+                Choice(stringResource(R.string.car_app_theme), themeChoices(), theme, CarSettings::setAppTheme)
+                SettingsDivider()
+                if (theme != AppTheme.LIGHT) {
+                    Choice(stringResource(R.string.car_dark_mode), darkChoices(), darkStyle, CarSettings::setDarkStyle)
+                    SettingsDivider()
+                }
+                Choice(stringResource(R.string.car_buttons), GsThemes.builtIn.map { it.id to it.name }, uiTheme, CarSettings::setUiTheme)
+                SettingsDivider()
+                Choice(stringResource(R.string.car_map_day_night), nightChoices(), night, CarSettings::setNightMode)
+                SettingsDivider()
+                Choice(stringResource(R.string.car_units), unitChoices(), units, CarSettings::setUnits)
             }
-            Choice(stringResource(R.string.car_buttons), GsThemes.builtIn.map { it.id to it.name }, uiTheme, CarSettings::setUiTheme)
-            SettingsDivider()
-            Choice(stringResource(R.string.car_map_day_night), nightChoices(), night, CarSettings::setNightMode)
-            SettingsDivider()
-            Choice(stringResource(R.string.car_units), unitChoices(), units, CarSettings::setUnits)
             SettingsDivider()
             Choice(stringResource(R.string.car_video_quality), videoQualityChoices(), videoQuality, CarSettings::setVideoQuality, note = stringResource(R.string.car_video_quality_note))
             SettingsDivider()
             Choice(stringResource(R.string.car_touch_scale), touchChoices(), touchScale, CarSettings::setTouchScale, note = stringResource(R.string.car_touch_scale_note))
-            SettingsDivider()
-            WallpaperRows()
+            if (!desktopMode) {
+                SettingsDivider()
+                WallpaperRows()
+            }
         }
         CarGroup.NAV_BAR -> {
             Choice(stringResource(R.string.car_nav_bar), navBarChoices(), navBar, CarSettings::setNavBarMode)
@@ -577,38 +600,42 @@ val appColors by CarSettings.appColors.collectAsState()
             Toggle(stringResource(R.string.car_autoplay), autoplay, CarSettings::setAutoplay, note = stringResource(R.string.car_autoplay_note))
         }
         CarGroup.SOUND -> {
-            Toggle(
-                stringResource(R.string.car_spoken_directions),
-                speakDirections,
-                CarSettings::setSpeakDirections,
-                note = stringResource(R.string.car_spoken_directions_note),
-            )
-            if (speakDirections) {
+            // These all shape Gearslip's car UI (turn cues, voice replies, the assistant); none
+            // of them run in desktop mode, where the phone's own apps speak for themselves.
+            if (!desktopMode) {
+                Toggle(
+                    stringResource(R.string.car_spoken_directions),
+                    speakDirections,
+                    CarSettings::setSpeakDirections,
+                    note = stringResource(R.string.car_spoken_directions_note),
+                )
+                if (speakDirections) {
+                    SettingsDivider()
+                    Toggle(
+                        stringResource(R.string.car_directions_over_music),
+                        directionsOverMusic,
+                        CarSettings::setDirectionsOverMusic,
+                        note = stringResource(R.string.car_directions_over_music_note),
+                    )
+                }
+                SettingsDivider()
+                Toggle(stringResource(R.string.car_turn_chime), turnChime, CarSettings::setTurnChime, note = stringResource(R.string.car_turn_chime_note))
+                SettingsDivider()
+                Toggle(stringResource(R.string.car_turn_glow), turnGlow, CarSettings::setTurnGlow, note = stringResource(R.string.car_turn_glow_note))
                 SettingsDivider()
                 Toggle(
-                    stringResource(R.string.car_directions_over_music),
-                    directionsOverMusic,
-                    CarSettings::setDirectionsOverMusic,
-                    note = stringResource(R.string.car_directions_over_music_note),
+                    stringResource(R.string.car_phone_speech),
+                    systemSpeech,
+                    CarSettings::setSystemSpeech,
+                    note = stringResource(R.string.car_phone_speech_note),
                 )
+                SettingsDivider()
+                ServerRow(stringResource(R.string.car_speech_server), stringResource(R.string.car_speech_server_note), stringResource(R.string.speech_server_hint), "http://192.168.1.20:8080", speechServer, CarSettings::setSpeechServer)
+                SettingsDivider()
+                ServerRow(stringResource(R.string.car_ai_server), stringResource(R.string.car_ai_server_note), stringResource(R.string.ai_server_hint), "http://192.168.1.20:11434", aiServer, CarSettings::setAiServer)
+                SettingsDivider()
+                Toggle(stringResource(R.string.car_app_commands), appCommands, CarSettings::setAppCommands, note = stringResource(R.string.car_app_commands_note))
             }
-            SettingsDivider()
-            Toggle(stringResource(R.string.car_turn_chime), turnChime, CarSettings::setTurnChime, note = stringResource(R.string.car_turn_chime_note))
-            SettingsDivider()
-            Toggle(stringResource(R.string.car_turn_glow), turnGlow, CarSettings::setTurnGlow, note = stringResource(R.string.car_turn_glow_note))
-            SettingsDivider()
-            Toggle(
-                stringResource(R.string.car_phone_speech),
-                systemSpeech,
-                CarSettings::setSystemSpeech,
-                note = stringResource(R.string.car_phone_speech_note),
-            )
-            SettingsDivider()
-            ServerRow(stringResource(R.string.car_speech_server), stringResource(R.string.car_speech_server_note), stringResource(R.string.speech_server_hint), "http://192.168.1.20:8080", speechServer, CarSettings::setSpeechServer)
-            SettingsDivider()
-            ServerRow(stringResource(R.string.car_ai_server), stringResource(R.string.car_ai_server_note), stringResource(R.string.ai_server_hint), "http://192.168.1.20:11434", aiServer, CarSettings::setAiServer)
-            SettingsDivider()
-            Toggle(stringResource(R.string.car_app_commands), appCommands, CarSettings::setAppCommands, note = stringResource(R.string.car_app_commands_note))
         }
         CarGroup.PERMISSIONS, CarGroup.USAGE, CarGroup.ABOUT -> Unit
         CarGroup.CONNECTION -> ConnectionRows()
@@ -622,30 +649,38 @@ val appColors by CarSettings.appColors.collectAsState()
         }
         CarGroup.BROWSER -> BrowserSettingsRows { WebPageRow() }
         CarGroup.MORE -> {
-            Toggle(
-                stringResource(R.string.car_desktop_mode),
+            Choice(
+                stringResource(R.string.car_screen_mode),
+                listOf(
+                    false to stringResource(R.string.car_screen_mode_car_ui),
+                    true to stringResource(R.string.car_desktop_mode),
+                ),
                 desktopMode,
                 CarSettings::setDesktopMode,
-                note = stringResource(R.string.car_desktop_mode_note),
+                note = stringResource(R.string.car_screen_mode_note),
             )
             if (desktopMode) DesktopModeShizukuWarning()
-            SettingsDivider()
-            Toggle(
-                stringResource(R.string.car_cluster_video),
-                clusterVideo,
-                CarSettings::setClusterVideoEnabled,
-                note = stringResource(R.string.car_cluster_video_note),
-            )
+            if (!desktopMode) {
+                SettingsDivider()
+                Toggle(
+                    stringResource(R.string.car_cluster_video),
+                    clusterVideo,
+                    CarSettings::setClusterVideoEnabled,
+                    note = stringResource(R.string.car_cluster_video_note),
+                )
+            }
             SettingsDivider()
             Toggle(stringResource(R.string.car_experimental), experimental, CarSettings::setExperimentalFeaturesEnabled, note = stringResource(R.string.car_experimental_note))
             if (experimental) {
-                SettingsDivider()
-                Toggle(
-                    stringResource(R.string.car_vehicle_data),
-                    carSensors,
-                    CarSettings::setCarSensorsEnabled,
-                    note = stringResource(R.string.car_vehicle_data_note),
-                )
+                if (!desktopMode) {
+                    SettingsDivider()
+                    Toggle(
+                        stringResource(R.string.car_vehicle_data),
+                        carSensors,
+                        CarSettings::setCarSensorsEnabled,
+                        note = stringResource(R.string.car_vehicle_data_note),
+                    )
+                }
                 SettingsDivider()
                 Toggle(
                     stringResource(R.string.car_adaptive_video),
@@ -862,14 +897,14 @@ private fun Toggle(title: String, on: Boolean, onChange: (Boolean) -> Unit, note
  * the step this phone can take about it. Until it's done the car keeps Gearslip's own car UI.
  */
 @Composable
-private fun DesktopModeShizukuWarning() {
+internal fun DesktopModeShizukuWarning(modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val state by app.seb3thehacker.gearslip.shizuku.ShizukuSetup.state.collectAsState()
     LaunchedEffect(Unit) { app.seb3thehacker.gearslip.shizuku.ShizukuSetup.refresh() }
     val warning = app.seb3thehacker.gearslip.desktop.desktopShizukuWarning(state)
     if (warning == 0) return
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(

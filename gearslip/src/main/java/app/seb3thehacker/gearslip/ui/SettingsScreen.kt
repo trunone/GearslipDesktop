@@ -195,6 +195,7 @@ internal fun AboutSection(onReplayTutorial: () -> Unit) {
 @Composable
 internal fun ConnectionRows() {
     val context = LocalContext.current
+    val desktop by CarSettings.desktopMode.collectAsState()
     var enabled by remember { mutableStateOf(AppSettings.gearslipEnabled(context)) }
     run {
         SettingsRow(
@@ -209,19 +210,22 @@ internal fun ConnectionRows() {
         )
         ConnectionOrderRows()
         // For a head unit or a tablet on the dash: the car UI becomes the device's home screen.
-        var launcher by remember { mutableStateOf(LauncherMode.enabled(context)) }
-        SettingsRow(
-            stringResource(R.string.settings_use_as_launcher),
-            Modifier.toggleable(launcher, role = Role.Switch) {
-                launcher = it
-                LauncherMode.setEnabled(context, it)
-                // Android doesn't switch home apps by itself; this is where the driver picks Gearslip.
-                if (it) LauncherMode.openHomeChoice(context)
-            },
-            subtitle = stringResource(if (launcher) R.string.settings_use_as_launcher_on else R.string.settings_use_as_launcher_off),
-            icon = Icons.Filled.Home,
-            trailing = { Switch(checked = launcher, onCheckedChange = null) },
-        )
+        // Desktop mode streams the phone's own launcher, so Gearslip's car UI isn't a home screen.
+        if (!desktop) {
+            var launcher by remember { mutableStateOf(LauncherMode.enabled(context)) }
+            SettingsRow(
+                stringResource(R.string.settings_use_as_launcher),
+                Modifier.toggleable(launcher, role = Role.Switch) {
+                    launcher = it
+                    LauncherMode.setEnabled(context, it)
+                    // Android doesn't switch home apps by itself; this is where the driver picks Gearslip.
+                    if (it) LauncherMode.openHomeChoice(context)
+                },
+                subtitle = stringResource(if (launcher) R.string.settings_use_as_launcher_on else R.string.settings_use_as_launcher_off),
+                icon = Icons.Filled.Home,
+                trailing = { Switch(checked = launcher, onCheckedChange = null) },
+            )
+        }
         var address by remember { mutableStateOf(CarBluetooth.typedAddress(context)) }
         var editing by remember { mutableStateOf(false) }
         SettingsRow(

@@ -88,7 +88,14 @@ internal fun PermissionsSection(titled: Boolean = true) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     var asked by remember { mutableStateOf(emptySet<String>()) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
-    val list = remember { perms() }
+    // Desktop mode runs the phone's own apps on the car screen; Gearslip itself only needs to
+    // find the car, show its notification and install updates.
+    val desktop by app.seb3thehacker.gearslip.car.CarSettings.desktopMode.collectAsState()
+    val list = remember(desktop) {
+        if (!desktop) perms() else perms().filter {
+            it.key in setOf("near", "notif", "install")
+        }
+    }
     SettingsSection(if (titled) stringResource(R.string.perm_section) else null, footer = stringResource(R.string.perm_footer)) {
         list.forEachIndexed { i, p ->
             if (i > 0) SettingsDivider()
@@ -117,13 +124,14 @@ internal fun PermissionsSection(titled: Boolean = true) {
                 },
             )
         }
-        // Shizuku isn't an Android permission, but the Shizuku sound choice can't work without it.
+        // Shizuku isn't an Android permission, but desktop mode and the Shizuku sound choice
+        // can't work without it.
         val shizuku by app.seb3thehacker.gearslip.car.CarSettings.shizukuAudio.collectAsState()
         val shizukuState by app.seb3thehacker.gearslip.shizuku.ShizukuSetup.state.collectAsState()
-        if (shizuku || shizukuState != app.seb3thehacker.gearslip.shizuku.ShizukuSetup.State.MISSING) {
+        if (desktop || shizuku || shizukuState != app.seb3thehacker.gearslip.shizuku.ShizukuSetup.State.MISSING) {
             SettingsDivider()
             SettingsRow("Shizuku", subtitle = stringResource(R.string.perm_shizuku_why), icon = null)
-            ShizukuGrantButton(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), required = shizuku)
+            ShizukuGrantButton(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), required = desktop || shizuku)
         }
     }
 }

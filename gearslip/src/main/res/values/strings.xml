@@ -1111,6 +1111,9 @@
     <string name="car_nav_mic_note">The assistant\'s button in the nav bar. The car\'s own voice button works either way.</string>
     <string name="car_desktop_mode">Desktop mode</string>
     <string name="car_desktop_mode_note">The car\'s screen shows your phone\'s home screen instead of Gearslip\'s car UI. Needs Shizuku. Switch it off on the phone and reconnect to return.</string>
+    <string name="car_screen_mode">Car screen</string>
+    <string name="car_screen_mode_note">What the car\'s screen shows. Applies on the next connection.</string>
+    <string name="car_screen_mode_car_ui">Car UI</string>
     <string name="car_desktop_shizuku_missing">Desktop mode needs the free Shizuku app. Install it, start it and allow Gearslip, or the car keeps Gearslip\'s own car UI.</string>
     <string name="car_desktop_shizuku_permission">Allow Gearslip to use Shizuku, or the car keeps Gearslip\'s own car UI.</string>
     <string name="car_desktop_fallback_shizuku">Desktop mode needs Shizuku running and allowed. Showing Gearslip for now.</string>
@@ -1169,6 +1172,11 @@
     <!-- Setup's pages: "2 of 4" beside the progress bar at the bottom -->
     <string name="setup_page_of">%1$d of %2$d</string>
     <string name="setup_page_cert">Certificate</string>
+    <string name="setup_page_mode">Car screen</string>
+    <string name="setup_mode_body">Choose what the car\'s screen shows. You can switch it later on the phone under Car, More.</string>
+    <string name="setup_mode_car_ui">Gearslip car UI</string>
+    <string name="setup_mode_car_ui_body">Gearslip\'s own screen built for driving: map, music, calls, apps and voice. No Shizuku needed.</string>
+    <string name="setup_mode_desktop_body">Your phone\'s own home screen and apps on the car screen. Needs Shizuku.</string>
     <string name="setup_page_permissions">Permissions</string>
     <string name="setup_page_audio">Audio</string>
     <string name="setup_page_settings">App settings</string>
