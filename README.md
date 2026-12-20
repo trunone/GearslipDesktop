@@ -1,6 +1,6 @@
 <img src="docs/icon/gearslip-icon.png" alt="Gearslip icon" width="96" height="96">
 
-# Gearslip
+# GearslipDesktop
 
 Gearslip is an Android app that puts your phone's maps, music, calls, and messages on your
 car's screen, in place of Android Auto. An Android Auto alternative built for everyone.
@@ -108,7 +108,7 @@ Check that your copy of Gearslip is genuine with
 with the output of `apksigner verify --print-certs`.
 
 ```
-app.seb3thehacker.gearslip
+app.seb3thehacker.gearslipdesktop
 4C:C5:6E:BD:D1:3A:54:D2:60:EC:A9:B7:E2:B2:AE:6B:30:E2:F2:25:BF:DA:8F:50:8F:07:09:ED:F0:84:94:8B
 ```
 
@@ -185,14 +185,14 @@ each release.
 ## Building
 
 ```
-./gradlew :gearslip:assembleDebug
+./gradlew :gearslipdesktop:assembleDebug
 ```
 
-The APK lands at `build/Gearslip-debug.apk`.
+The APK lands at `build/GearslipDesktop-debug.apk`.
 
 A release build needs a signing key. Copy `keystore.properties.example` to
 `keystore.properties`, fill in your own values, and run
-`./gradlew :gearslip:assembleRelease`. Git ignores both the properties file and the
+`./gradlew :gearslipdesktop:assembleRelease`. Git ignores both the properties file and the
 keystore. Without them, the debug build still works.
 
 ## Writing apps for Gearslip

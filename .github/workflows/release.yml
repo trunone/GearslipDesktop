@@ -38,13 +38,13 @@ jobs:
           EOF
 
       - name: Build release APK
-        run: ./gradlew :gearslip:assembleRelease
+        run: ./gradlew :gearslipdesktop:assembleRelease
 
       - name: Locate APK
         id: apk
         run: |
-          # The build moves its APKs to <root>/build/Gearslip-<variant>.apk (see renameApk).
-          apk=build/Gearslip-release.apk
+          # The build moves its APKs to <root>/build/GearslipDesktop-<variant>.apk (see renameApk).
+          apk=build/GearslipDesktop-release.apk
           test -f "$apk" || { echo "no APK at $apk"; ls -R build | head -50; exit 1; }
           echo "path=$apk" >> "$GITHUB_OUTPUT"
 

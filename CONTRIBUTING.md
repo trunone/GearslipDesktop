@@ -20,10 +20,10 @@ You need Android Studio, or the Android SDK with JDK 21. Gradle downloads the ND
 and the speech library on the first build.
 
 ```
-./gradlew :gearslip:assembleDebug
+./gradlew :gearslipdesktop:assembleDebug
 ```
 
-The APK lands at `build/Gearslip-debug.apk`. It installs as Gearslip Dev, next to the
+The APK lands at `build/GearslipDesktop-debug.apk`. It installs as Gearslip Dev, next to the
 regular app.
 
 ## Pull requests

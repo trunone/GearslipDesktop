@@ -23,7 +23,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Gearslip"
-include(":gearslip")
+rootProject.name = "GearslipDesktop"
+include(":gearslipdesktop")
 // include(":ksdump")
  
