@@ -37,10 +37,6 @@ import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 import com.github.trunone.gearslipdesktop.stats.UsageStats
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import com.github.trunone.gearslipdesktop.ui.GearslipApp
 import com.github.trunone.gearslipdesktop.ui.GearslipTheme
@@ -58,6 +54,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     private companion object {
         const val ACTION_CABLE_PERMISSION = "com.github.trunone.gearslipdesktop.CABLE_PERMISSION"
         const val ACTION_DEBUG_INPUT = "com.github.trunone.gearslipdesktop.DEBUG_INPUT"
+        const val ACTION_DEBUG_KEY = "com.github.trunone.gearslipdesktop.DEBUG_KEY"
         /** Cable first: how long a car seen over Bluetooth waits for a cable before going wireless. */
         const val CABLE_GRACE_MS = 6_000L
         /** How long the desktop display has to answer before the car UI is shown instead. */
@@ -74,8 +71,6 @@ class GearslipActivity : ComponentActivity(), Projection {
     private var screenProjector: ScreenProjector? = null
     /** The streamed launcher display, when desktop mode has taken the car's screen. */
     private var desktop: DesktopDisplay? = null
-    /** Takes the car's Back and Home keys while the desktop display stands in for the car UI. */
-    private var desktopKeys: CoroutineScope? = null
     private var worker: Thread? = null
 
     /** The encoder's input Surface, kept so the car's picture can be switched to the mirror. */
@@ -161,6 +156,30 @@ class GearslipActivity : ComponentActivity(), Projection {
                 start(accessory)
             } else {
                 GearslipLog.w("cable: Android's dialog was declined")
+            }
+        }
+    }
+
+    /**
+     * Debug builds only: lets adb press the car's buttons without the head unit, through the same
+     * path a real key event takes, e.g.
+     * `adb shell am broadcast -a com.github.trunone.gearslipdesktop.DEBUG_KEY --ei keycode 85`.
+     */
+    private val debugKeyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!BuildConfig.DEBUG || intent?.action != ACTION_DEBUG_KEY) return
+            if (intent.hasExtra("rotate")) {
+                CarKeys.onRotate(intent.getIntExtra("rotate", 0))
+                return
+            }
+            val keyCode = intent.getIntExtra("keycode", 0)
+            if (keyCode == 0) return
+            val longPress = intent.getBooleanExtra("longpress", false)
+            if (intent.hasExtra("down")) {
+                CarKeys.onKey(keyCode, intent.getBooleanExtra("down", true), longPress)
+            } else {
+                CarKeys.onKey(keyCode, true, longPress)
+                CarKeys.onKey(keyCode, false, longPress)
             }
         }
     }
@@ -293,25 +312,10 @@ class GearslipActivity : ComponentActivity(), Projection {
         CarAudio.appContext = applicationContext
         CarAudio.onConsentRequested = { runOnUiThread { requestAudioCapture() } }
 
-        // With the desktop display in place of the car UI, CarUi isn't there to take the car's
-        // Back and Home keys, so forward them to the launcher on the display. In the car UI they
-        // never reach this collector, because `desktop` is null.
-        desktopKeys = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope ->
-            scope.launch {
-                CarKeys.screenKeys.collect { key ->
-                    val display = desktop?.takeIf { it.active } ?: return@collect
-                    when (key) {
-                        CarKeys.ScreenKey.BACK -> press(display, KeyEvent.KEYCODE_BACK)
-                        CarKeys.ScreenKey.HOME -> press(display, KeyEvent.KEYCODE_HOME)
-                        else -> Unit
-                    }
-                }
-            }
-        }
-
         registerReceiver(detachReceiver, IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED), RECEIVER_NOT_EXPORTED)
         registerReceiver(cablePermissionReceiver, IntentFilter(ACTION_CABLE_PERMISSION), RECEIVER_NOT_EXPORTED)
         if (BuildConfig.DEBUG) registerReceiver(debugInputReceiver, IntentFilter(ACTION_DEBUG_INPUT), RECEIVER_EXPORTED)
+        if (BuildConfig.DEBUG) registerReceiver(debugKeyReceiver, IntentFilter(ACTION_DEBUG_KEY), RECEIVER_EXPORTED)
         handleIntent(intent)
     }
 
@@ -361,6 +365,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         runCatching { unregisterReceiver(detachReceiver) }
         runCatching { unregisterReceiver(cablePermissionReceiver) }
         if (BuildConfig.DEBUG) runCatching { unregisterReceiver(debugInputReceiver) }
+        if (BuildConfig.DEBUG) runCatching { unregisterReceiver(debugKeyReceiver) }
         PhoneMirror.onStartRequested = null
         PhoneMirror.onTokenReady = null
         PhoneMirror.onEnded = null
@@ -368,8 +373,6 @@ class GearslipActivity : ComponentActivity(), Projection {
         CarAudio.release()
         PhoneMirror.requestStop()
         stopDesktop()
-        desktopKeys?.cancel()
-        desktopKeys = null
         closeAccessory("GearslipDesktop's screen on the phone closed")
         GearslipLog.flush()
     }
@@ -468,6 +471,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             if (desktop === display) {
                 GearslipLog.w("desktop: the shell didn't answer in time - showing the car UI")
                 desktop = null
+                CarKeys.desktopSink = null
                 display.stop()
                 warnDesktopFallback(getString(R.string.car_desktop_fallback_failed))
                 surface?.let { startCarUi(it) }
@@ -476,16 +480,61 @@ class GearslipActivity : ComponentActivity(), Projection {
         mainHandler.postDelayed(timer, DESKTOP_START_TIMEOUT_MS)
         display.start(
             target, frameWidth, frameHeight, desktopDisplayDensity(frameDensity),
-            onReady = { mainHandler.removeCallbacks(timer) },
+            onReady = {
+                mainHandler.removeCallbacks(timer)
+                if (desktop === display) CarKeys.desktopSink = desktopKeySink
+            },
             onFailed = {
                 mainHandler.removeCallbacks(timer)
-                if (desktop === display) desktop = null
+                if (desktop === display) {
+                    desktop = null
+                    CarKeys.desktopSink = null
+                }
                 GearslipLog.w("desktop: the launcher didn't come up - showing the car UI")
                 warnDesktopFallback(getString(R.string.car_desktop_fallback_failed))
                 surface?.let { startCarUi(it) }
             },
         )
         return true
+    }
+
+    /**
+     * Desktop mode's car buttons become Android system events instead of acting on Gearslip's
+     * car UI: media keys drive the phone's media session, voice opens the system assistant,
+     * call keys go to Telecom, and Back, Home, D-pad, knob and the launcher keys stay on the
+     * streamed display. Runs on the main thread, in the order the keys arrived.
+     */
+    private val desktopKeySink: (Int, Boolean, Boolean) -> Boolean = { keyCode, down, longPress ->
+        mainHandler.post { handleDesktopKey(keyCode, down, longPress) }
+        true
+    }
+
+    private fun handleDesktopKey(keyCode: Int, down: Boolean, longPress: Boolean) {
+        val display = desktop?.takeIf { it.active } ?: return
+        GearslipLog.i("desktop keys: keycode=$keyCode ${if (down) "down" else "up"}${if (longPress) " long" else ""}")
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME,
+            KeyEvent.KEYCODE_TAB, CarKeys.KEYCODE_SHIFT_TAB -> display.key(keyCode, down)
+            KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST ->
+                display.systemKey(KeyEvent.KEYCODE_VOICE_ASSIST, down)
+            CarKeys.KEYCODE_MEDIA -> if (down) {
+                GearslipLog.i("desktop keys: opening the music app")
+                display.openMusic()
+            }
+            CarKeys.KEYCODE_TEL -> if (down) {
+                GearslipLog.i("desktop keys: opening the dialer")
+                display.openDialer()
+            }
+            CarKeys.KEYCODE_NAVIGATION -> if (down) {
+                GearslipLog.i("desktop keys: opening navigation")
+                display.openNavigation()
+            }
+            // Knob turns arrive as relative events and go through onRotate.
+            CarKeys.KEYCODE_ROTARY_CONTROLLER -> Unit
+            else -> display.systemKey(keyCode, down)
+        }
     }
 
     /**
@@ -498,14 +547,10 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     /** Ends the desktop display, if any, freeing the shell's display and its encoder surface. */
     private fun stopDesktop() {
+        CarKeys.desktopSink = null
         val display = desktop ?: return
         desktop = null
         display.stop()
-    }
-
-    private fun press(display: DesktopDisplay, keyCode: Int) {
-        display.key(keyCode, true)
-        display.key(keyCode, false)
     }
 
     /**

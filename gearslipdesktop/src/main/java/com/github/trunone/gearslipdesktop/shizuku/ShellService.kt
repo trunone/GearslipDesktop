@@ -148,6 +148,22 @@ class ShellService() : IShellService.Stub() {
         inject(event, displayId)
     }
 
+    override fun injectSystemKey(event: KeyEvent) {
+        runCatching {
+            val input = inputManager
+            input.javaClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+                .invoke(input, event, INJECT_ASYNC)
+        }.onFailure { System.err.println("gearslip shell: injectSystemKey failed: $it") }
+    }
+
+    override fun launchIntent(action: String, category: String, data: String, displayId: Int): Int {
+        val categoryArg = if (category.isNotEmpty()) " -c ${quote(category)}" else ""
+        val dataArg = if (data.isNotEmpty()) " -d ${quote(data)}" else ""
+        return exec(
+            "am start --display $displayId -f 0x10000000 -a ${quote(action)}$categoryArg$dataArg",
+        ).first
+    }
+
     override fun releaseDisplay(displayId: Int) {
         synchronized(displays) { displays.remove(displayId) }?.let { runCatching { it.release() } }
     }

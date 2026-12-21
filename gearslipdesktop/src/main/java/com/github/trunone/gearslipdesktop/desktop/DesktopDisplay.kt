@@ -203,6 +203,41 @@ class DesktopDisplay(context: Context) {
         ShellBridge.now { it.injectKey(event, id) }
     }
 
+    /**
+     * A key for Android itself rather than one window on the display: media transport, voice
+     * assistant and call buttons. Injected globally the way adb's `input keyevent` does, so
+     * MediaSession, Telecom and the assistant pick it up wherever the launcher is.
+     */
+    fun systemKey(keyCode: Int, down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        val event = KeyEvent(
+            now, now,
+            if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
+            keyCode, 0,
+        )
+        ShellBridge.now { it.injectSystemKey(event) }
+    }
+
+    /** The car's Map button: open the phone's default map app on the display. */
+    fun openNavigation() = launchOnDisplay("android.intent.action.VIEW", "", "geo:0,0")
+
+    /** The car's Media button: open the phone's default music app on the display. */
+    fun openMusic() = launchOnDisplay("android.intent.action.MAIN", "android.intent.category.APP_MUSIC", "")
+
+    /** The car's Phone button: open the phone's dialer on the display. */
+    fun openDialer() = launchOnDisplay("android.intent.action.DIAL", "", "")
+
+    private fun launchOnDisplay(action: String, category: String, data: String) {
+        val id = displayId
+        if (id < 0) return
+        // am start waits for its process, so it goes on the shell's thread rather than the main one.
+        ShellBridge.call { shell ->
+            if (displayId != id) return@call
+            val code = shell.launchIntent(action, category, data, id)
+            if (code != 0) log.w("am start $action exited $code on display $id")
+        }
+    }
+
     private companion object {
         /** A quarter second between checks of what's on top of the display. */
         const val TOP_CHECK_MS = 250L

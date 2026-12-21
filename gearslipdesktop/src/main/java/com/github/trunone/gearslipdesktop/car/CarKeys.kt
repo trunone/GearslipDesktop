@@ -35,6 +35,12 @@ object CarKeys {
     /** Delivers an Android key event to the car display; set while the car UI is showing. */
     @Volatile var focusSink: ((keyCode: Int, down: Boolean) -> Unit)? = null
 
+    /**
+     * Desktop mode's key handler: while the phone's own launcher is on the car screen, every car
+     * button goes here as a system event instead of acting on Gearslip's car UI.
+     */
+    @Volatile var desktopSink: ((keyCode: Int, down: Boolean, longPress: Boolean) -> Boolean)? = null
+
     /** What a [KnobTaker] is offered: a turn of the knob, a focus key edge, or Back. */
     sealed interface KnobEvent {
         data class Turn(val steps: Int) : KnobEvent
@@ -86,6 +92,7 @@ object CarKeys {
      * here knows, for the caller to log.
      */
     fun onKey(keyCode: Int, down: Boolean, longPress: Boolean): Boolean {
+        desktopSink?.let { sink -> if (sink(keyCode, down, longPress)) return true }
         if (keyCode in FOCUS_KEYS) {
             if (knobTaker?.take(KnobEvent.Key(keyCode, down)) == true) return true
             _focusMoves.tryEmit(Unit)
@@ -123,6 +130,14 @@ object CarKeys {
 
     /** A turn of the rotary knob: each click moves focus one step, like Tab or Shift+Tab. */
     fun onRotate(delta: Int) {
+        desktopSink?.let { sink ->
+            val code = if (delta > 0) KeyEvent.KEYCODE_TAB else KEYCODE_SHIFT_TAB
+            repeat(kotlin.math.abs(delta).coerceAtMost(MAX_ROTARY_STEPS)) {
+                sink(code, true, false)
+                sink(code, false, false)
+            }
+            return
+        }
         val sink = focusSink ?: return
         if (knobTaker?.take(KnobEvent.Turn(delta)) == true) return
         _focusMoves.tryEmit(Unit)

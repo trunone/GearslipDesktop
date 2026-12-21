@@ -33,6 +33,14 @@ interface IShellService {
 
     oneway void injectKey(in KeyEvent event, int displayId) = 6;
 
+    // A key injected for the phone's system rather than a particular display: media, voice and
+    // call buttons in desktop mode.
+    oneway void injectSystemKey(in KeyEvent event) = 16;
+
+    // Starts [action] (with optional category and data URI) on the display, as the shell can.
+    // Returns am's exit code.
+    int launchIntent(String action, String category, String data, int displayId) = 17;
+
     void releaseDisplay(int displayId) = 7;
 
     // Records everything the phone plays, as adb can, and hands back the read end of a pipe of
