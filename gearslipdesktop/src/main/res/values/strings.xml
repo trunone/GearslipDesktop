@@ -1271,4 +1271,93 @@
     <string name="home_app">App</string>
     <string name="status_cert_hint">If the car turned GearslipDesktop down, set up another certificate under Connection.</string>
     <string name="status_cert_button">Certificate settings</string>
+
+    <string name="api_test_test_mode">Test mode</string>
+    <string name="api_test_test_mode_on_note">Normal GearslipDesktop communication is paused on every API. The session and its channels stay open for testing.</string>
+    <string name="api_test_test_mode_off_note">Pauses normal GearslipDesktop communication on every API and keeps the channels open for testing. The car screen and audio stop until Test mode is turned off.</string>
+    <string name="api_test_test_mode_no_session">Connect to a car to turn on Test mode.</string>
+    <string name="api_test_hint_off">Test mode is off. Turn it on under Car → Connection → Car API inspection to pause normal communication and send test data.</string>
+    <string name="api_test_open">Open channel</string>
+    <string name="api_test_open_failed">No active session, or no channel to open.</string>
+    <string name="api_test_connected">Connected — channel %1$d</string>
+    <string name="api_test_closed">Channel %1$d discovered, not open</string>
+    <string name="api_test_inactive">No active session for this API. Connect to a car to test it.</string>
+    <string name="api_test_no_channel">No channel for this API in the current session.</string>
+    <string name="api_test_log">Messages</string>
+    <string name="api_test_no_log">No messages yet.</string>
+
+    <string name="api_test_touch">Touch</string>
+    <string name="api_test_touch_empty">Touch the car\'s screen to see the location here.</string>
+    <string name="api_test_touch_current">Last touch</string>
+    <string name="api_test_touch_recent">Recent touches</string>
+    <string name="api_test_buttons">Buttons</string>
+    <string name="api_test_buttons_empty">Press a car or steering-wheel button to see it here.</string>
+    <string name="api_test_keys_advertised">Advertised keys: %1$d</string>
+    <string name="api_test_key_binding">Key binding: status %1$d</string>
+    <string name="api_test_key_binding_none">Key binding: no response yet</string>
+    <string name="api_test_knob">Rotary knob</string>
+    <string name="api_test_no_knob">No knob turns yet.</string>
+    <string name="api_test_touch_counts">%1$d touches · %2$d keys · %3$d knob turns</string>
+
+    <string name="api_test_audio_left">Left</string>
+    <string name="api_test_audio_right">Right</string>
+    <string name="api_test_audio_both">Both</string>
+    <string name="api_test_audio_mono">Play</string>
+    <string name="api_test_audio_stop">Stop</string>
+    <string name="api_test_audio_playing">Playing %1$s · %2$d%%</string>
+    <string name="api_test_audio_not_ready">Waiting for the car\'s audio config…</string>
+    <string name="api_test_audio_not_pcm">Test tone needs a 16-bit PCM sink.</string>
+    <string name="api_test_audio_state">Ready: %1$s · Streaming: %2$s · Focus: %3$s</string>
+    <string name="api_test_audio_counts">Chunks %1$d · %2$d KB · Acks %3$d · Underflows %4$d</string>
+    <string name="api_test_audio_tone_desc">440 Hz test tone, 2 seconds, sent to the speaker channels you choose.</string>
+    <string name="api_test_audio_playing_label">Tone: %1$s</string>
+
+    <string name="api_test_mic_start">Start recording</string>
+    <string name="api_test_mic_stop">Stop recording</string>
+    <string name="api_test_mic_recording">Recording — %1$d packets, %2$d B, %3$s</string>
+    <string name="api_test_mic_idle">Not recording</string>
+    <string name="api_test_mic_level">Level %1$d%% · Peak %2$d%%</string>
+    <string name="api_test_mic_not_ready">Waiting for the car\'s microphone setup…</string>
+
+    <string name="api_test_sensors_request">Request sensors</string>
+    <string name="api_test_sensors_events">%1$d sensor events</string>
+    <string name="api_test_sensors_waiting">Waiting for sensor data.</string>
+    <string name="api_test_sensors_none">No sensors advertised.</string>
+    <string name="api_test_sensors_raw">Raw: %1$s</string>
+    <string name="api_test_sensors_updated">Updated %1$s · %2$d readings</string>
+    <string name="api_test_sensor_responses">Sensor responses</string>
+
+    <string name="api_test_video_request_focus">Request focus</string>
+    <string name="api_test_video_hand_back">Hand back to car</string>
+    <string name="api_test_video_state">Focus: %1$s · %2$d frames · %3$d acks · in flight %4$d/%5$d</string>
+    <string name="api_test_video_rate">%1$s fps · %2$d keyframes</string>
+    <string name="api_test_video_focus_none">none yet</string>
+    <string name="api_test_video_cluster_off">Cluster display is turned off in the car\'s Settings.</string>
+    <string name="api_test_video_route">Route active: %1$s</string>
+    <string name="api_test_yes">Yes</string>
+    <string name="api_test_no">No</string>
+
+    <string name="api_test_media_sample">Send test track</string>
+    <string name="api_test_media_stop">Stop sample</string>
+    <string name="api_test_phone_ringing">Incoming call</string>
+    <string name="api_test_phone_active">In call</string>
+    <string name="api_test_phone_muted">Muted</string>
+    <string name="api_test_phone_none">No calls</string>
+    <string name="api_test_nav_turn">Send test turn</string>
+    <string name="api_test_nav_none">Not navigating</string>
+    <string name="api_test_status_now">Now: %1$s</string>
+    <string name="api_test_sample_active">Active sample: %1$s</string>
+    <string name="api_test_status_empty">Nothing sent or received yet.</string>
+
+    <string name="api_test_bt_address">Car address: %1$s</string>
+    <string name="api_test_bt_no_address">Car address: unknown</string>
+    <string name="api_test_bt_methods">Pairing methods: %1$s</string>
+    <string name="api_test_bt_state">Channel: %1$s</string>
+    <string name="api_test_bt_open">open</string>
+    <string name="api_test_bt_closed">not open</string>
+
+    <string name="api_test_raw_empty">No messages on this channel yet.</string>
+    <string name="api_test_vendor_none">No vendor channels offered.</string>
+    <string name="api_test_raw_count">%1$d messages</string>
+    <string name="api_test_channel_label">Channel %1$d</string>
 </resources>

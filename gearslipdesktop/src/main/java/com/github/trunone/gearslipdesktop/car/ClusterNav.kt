@@ -30,8 +30,13 @@ class ClusterNav(
 ) {
     private val updateIntervalMs = maxOf(TICK_MS, minimumIntervalMs)
     @Volatile private var running = false
+    /** Total Test mode: the normal navigation ticker is paused so the test page can send samples. */
+    @Volatile private var paused = false
     private var worker: Thread? = null
     private var updatesRequested = true
+
+    fun pauseForTest() { paused = true }
+    fun resumeAfterTest() { paused = false }
     private var sentStatus = -1
     private var sentTurn: String? = null
     private var sentDistance: String? = null
@@ -83,7 +88,7 @@ class ClusterNav(
 
     @Synchronized
     private fun tick() {
-        if (!running || !updatesRequested) return
+        if (!running || !updatesRequested || paused) return
         val turn = NavTurn.current()
         val status = when {
             turn == null -> STATUS_INACTIVE

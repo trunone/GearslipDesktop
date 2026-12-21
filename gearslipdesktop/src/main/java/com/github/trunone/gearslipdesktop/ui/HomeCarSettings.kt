@@ -388,7 +388,7 @@ private fun connectionSummary(context: android.content.Context): List<String> {
 /** One group of the car's settings, on a screen of its own. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommendedApps: () -> Unit = {}, onReplayTutorial: () -> Unit = {}) {
+internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommendedApps: () -> Unit = {}, onReplayTutorial: () -> Unit = {}, onOpenApiTest: (com.github.trunone.gearslipdesktop.CarApi) -> Unit = {}) {
     androidx.compose.material3.Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -425,7 +425,7 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
                 CarGroup.SCREEN -> CarScreenSection()
                 CarGroup.CONNECTION -> {
                     CertificateSection()
-                    CarInspectionSection()
+                    CarInspectionSection(onOpenApiTest)
                 }
                 CarGroup.PERMISSIONS -> PermissionsSection(titled = false)
                 CarGroup.USAGE -> {

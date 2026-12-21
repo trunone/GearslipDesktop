@@ -26,7 +26,12 @@ class CarPhoneStatus(
     private val sendOnChannel: (messageId: Int, body: ByteArray) -> Unit,
 ) {
     @Volatile private var running = false
+    /** Total Test mode: the normal status ticker is paused so the test page can send samples. */
+    @Volatile private var paused = false
     private var sent: String? = null
+
+    fun pauseForTest() { paused = true }
+    fun resumeAfterTest() { paused = false }
 
     fun onMessage(messageId: Int, body: ByteArray) {
         when (messageId) {
@@ -56,6 +61,7 @@ class CarPhoneStatus(
     }
 
     private fun tick() {
+        if (paused) return
         val call = when (val state = CarCalls.state.value) {
             CallUiState.None -> null
             is CallUiState.Ringing -> Call(STATE_INCOMING, 0, state.caller)

@@ -145,8 +145,50 @@ class AudioLink(
      *
      * Waits briefly for the car's answer and speaks anyway without one, as some cars never answer.
      */
+    // --- Test mode -------------------------------------------------------------------------
+    /** Total Test mode: normal streaming is paused and the channel's messages go to the test player. */
+    @Volatile private var testPaused = false
+
+    val testConfigIndex: Int get() = configIndex
+    val testMaxUnacked: Int get() = maxUnacked
+    val testReady: Boolean get() = ready
+    val testHasFocus: Boolean get() = focusRequested && focusGranted && !takenBack
+
+    /**
+     * Total Test mode began: stop the normal stream. Media keeps its claim on the speakers so the
+     * test tone is heard at once; guidance hands them back. Normal messages and capture writes are
+     * ignored until [resumeAfterTest].
+     */
+    fun pauseForTest() {
+        testPaused = true
+        waitingForScreen = false
+        silenced = false
+        synchronized(startLock) { if (started) stopLocked(release = false) }
+        if (!asksFocus) handBackSpeakers()
+    }
+
+    /**
+     * Test mode opened and configured this sink itself, so the car is already set up. Adopt its
+     * Config so the normal audio path can start on the open channel afterwards.
+     */
+    fun adoptReadyAfterTest(configIndex: Int, maxUnacked: Int) {
+        if (ready) return
+        this.configIndex = configIndex
+        this.maxUnacked = maxOf(1, maxUnacked)
+        configTimer?.interrupt()
+        ready = true
+        GearslipLog.i("$tag: sink already set up by Test mode - ready for normal audio")
+        onReady(this)
+    }
+
+    /** Test mode ended: resume the phone's audio if it was being sent to the car. */
+    fun resumeAfterTest() {
+        testPaused = false
+        if (asksFocus && CarAudio.capture.value == CarAudio.Capture.ON) start()
+    }
+
     fun askForSpeakers() {
-        if (holdsSpeakers) return
+        if (holdsSpeakers || testPaused) return
         val answer = CountDownLatch(1)
         focusAnswer = answer
         answerDueBy = System.currentTimeMillis() + FOCUS_WAIT_MS
@@ -174,6 +216,7 @@ class AudioLink(
      * comes back after it rather than giving way to Android Auto for good.
      */
     fun startForTurn() {
+        if (testPaused) return
         askForSpeakers()
         startStream()
     }
@@ -497,7 +540,7 @@ class AudioLink(
     }
 
     override fun start() {
-        if (!ready || started) return
+        if (!ready || started || testPaused) return
         if (asksFocus && !focusRequested && !screenUp()) {
             // Asked now, the car says LOSS at once and the music never plays: wait for the screen.
             if (!waitingForScreen) GearslipLog.i("$tag: the car isn't showing GearslipDesktop yet - holding the music until it does")
@@ -508,7 +551,7 @@ class AudioLink(
     }
 
     private fun askAndStart() {
-        if (!ready || started) return
+        if (!ready || started || testPaused) return
         if (asksFocus && !focusRequested) {
             focusRequested = true
             sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, FOCUS_GAIN.toLong()))
@@ -532,7 +575,7 @@ class AudioLink(
     }
 
     private fun startStreamLocked() {
-        if (!ready || started) return
+        if (!ready || started || testPaused) return
         sendOnChannel(
             MSG_START,
             Protobuf.varintField(1, sessionId.toLong()) + Protobuf.varintField(2, configIndex.toLong()),
@@ -630,7 +673,7 @@ class AudioLink(
     }
 
     override fun write(pcm: ByteArray, size: Int) {
-        if (!started) return
+        if (!started || testPaused) return
         val pad = pendingPadMs
         if (pad > 0) {
             pendingPadMs = 0

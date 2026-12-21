@@ -24,9 +24,14 @@ class CarMediaStatus(
     private val sendOnChannel: (messageId: Int, body: ByteArray) -> Unit,
 ) {
     @Volatile private var running = false
+    /** Total Test mode: the normal status ticker is paused so the test page can send samples. */
+    @Volatile private var paused = false
     private var sentTrack: String? = null
     private var sentState = -1
     private var inputsLogged = 0
+
+    fun pauseForTest() { paused = true }
+    fun resumeAfterTest() { paused = false }
 
     fun onMessage(messageId: Int, body: ByteArray) {
         when (messageId) {
@@ -58,6 +63,7 @@ class CarMediaStatus(
     }
 
     private fun tick() {
+        if (paused) return
         val now = CarServices.mediaOrNull()?.now?.value
         val active = now != null && now.isActive
         val state = when {

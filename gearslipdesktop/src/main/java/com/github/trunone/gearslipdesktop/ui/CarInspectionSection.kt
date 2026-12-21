@@ -1,18 +1,26 @@
 package com.github.trunone.gearslipdesktop.ui
 
 import android.view.KeyEvent
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.github.trunone.gearslipdesktop.CarApi
+import com.github.trunone.gearslipdesktop.CarApiTest
 import com.github.trunone.gearslipdesktop.CarInspection
 import com.github.trunone.gearslipdesktop.Insets
 import com.github.trunone.gearslipdesktop.R
@@ -24,15 +32,33 @@ import java.util.Date
 /**
  * The Connection page's inspection card: which Android Auto services and channels the last
  * connected car's head unit advertised, so a driver can see at a glance what it supports.
+ * Supported rows open a test page for that API, and the single Test mode switch at the top
+ * pauses normal communication on every API while keeping the session and channels open.
  */
 @Composable
-internal fun CarInspectionSection() {
+internal fun CarInspectionSection(onOpenApiTest: (CarApi) -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { CarInspection.init(context) }
     val snapshot by CarInspection.snapshot.collectAsState()
+    val apiState by CarApiTest.state.collectAsState()
     SettingsSection(stringResource(R.string.inspect_title), footer = stringResource(R.string.inspect_footer)) {
+        SettingsRow(
+            stringResource(R.string.api_test_test_mode),
+            modifier = if (apiState.sessionActive) {
+                Modifier.clickable { CarApiTest.setTestMode(!apiState.testMode) }
+            } else Modifier,
+            subtitle = when {
+                !apiState.sessionActive -> stringResource(R.string.api_test_test_mode_no_session)
+                apiState.testMode -> stringResource(R.string.api_test_test_mode_on_note)
+                else -> stringResource(R.string.api_test_test_mode_off_note)
+            },
+            icon = Icons.Filled.Build,
+            tint = if (apiState.testMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            trailing = { Switch(checked = apiState.testMode, onCheckedChange = null, enabled = apiState.sessionActive) },
+        )
         val s = snapshot
         if (s == null) {
+            SettingsDivider()
             SettingsRow(stringResource(R.string.inspect_empty), icon = Icons.Filled.Info)
             return@SettingsSection
         }
@@ -41,46 +67,55 @@ internal fun CarInspectionSection() {
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.seenAtMs))
         }
         val seen = stringResource(if (s.wireless) R.string.inspect_seen_wifi else R.string.inspect_seen_usb, stamp)
+        SettingsDivider()
         SettingsRow(
             stringResource(R.string.inspect_head_unit),
             subtitle = headUnitLine(s.info, unknown) + "\n" + seen,
             icon = Icons.Filled.Info,
         )
         val rows = listOf(
-            R.string.inspect_video to formatVideo(s.mainVideo),
-            R.string.inspect_cluster to formatVideo(s.clusterVideo),
-            R.string.inspect_input to formatInput(s.input),
-            R.string.inspect_media_audio to formatAudio(s.audioFor(ServiceDiscovery.STREAM_MEDIA)),
-            R.string.inspect_guidance_audio to formatAudio(s.audioFor(ServiceDiscovery.STREAM_GUIDANCE)),
-            R.string.inspect_system_audio to formatAudio(s.audioFor(STREAM_SYSTEM_AUDIO)),
-            R.string.inspect_telephony_audio to formatAudio(s.audioFor(STREAM_TELEPHONY)),
-            R.string.inspect_mic to formatAudio(listOfNotNull(s.mic)),
-            R.string.inspect_sensors to formatSensors(s.sensorTypes),
-            R.string.inspect_media_status to s.mediaStatusChannel?.let { stringResource(R.string.inspect_channel, it) },
-            R.string.inspect_phone_status to s.phoneStatusChannel?.let { stringResource(R.string.inspect_channel, it) },
-            R.string.inspect_nav_status to s.navStatus?.let {
+            CarApi.VIDEO to formatVideo(s.mainVideo),
+            CarApi.CLUSTER to formatVideo(s.clusterVideo),
+            CarApi.INPUT to formatInput(s.input),
+            CarApi.MEDIA_AUDIO to formatAudio(s.audioFor(ServiceDiscovery.STREAM_MEDIA)),
+            CarApi.GUIDANCE_AUDIO to formatAudio(s.audioFor(ServiceDiscovery.STREAM_GUIDANCE)),
+            CarApi.SYSTEM_AUDIO to formatAudio(s.audioFor(STREAM_SYSTEM_AUDIO)),
+            CarApi.CALL_AUDIO to formatAudio(s.audioFor(STREAM_TELEPHONY)),
+            CarApi.MIC to formatAudio(listOfNotNull(s.mic)),
+            CarApi.SENSORS to formatSensors(s.sensorTypes),
+            CarApi.MEDIA_STATUS to s.mediaStatusChannel?.let { stringResource(R.string.inspect_channel, it) },
+            CarApi.PHONE_STATUS to s.phoneStatusChannel?.let { stringResource(R.string.inspect_channel, it) },
+            CarApi.NAV_STATUS to s.navStatus?.let {
                 stringResource(R.string.inspect_nav_channel, it.serviceId, it.minimumIntervalMs)
             },
-            R.string.inspect_bluetooth to formatBluetooth(s.bluetooth),
-            R.string.inspect_wifi to s.wifiProjectionChannel?.let { stringResource(R.string.inspect_channel, it) },
-            R.string.inspect_vendor to s.vendors.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.name },
+            CarApi.BLUETOOTH to formatBluetooth(s.bluetooth),
+            CarApi.WIFI to s.wifiProjectionChannel?.let { stringResource(R.string.inspect_channel, it) },
+            CarApi.VENDOR to s.vendors.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.name },
         )
-        rows.forEach { (title, detail) ->
+        rows.forEach { (api, detail) ->
             SettingsDivider()
-            CapabilityRow(stringResource(title), detail)
+            CapabilityRow(
+                api,
+                detail,
+                onClick = if (detail != null) ({ onOpenApiTest(api) }) else null,
+            )
         }
     }
 }
 
 @Composable
-private fun CapabilityRow(title: String, detail: String?) {
+private fun CapabilityRow(api: CarApi, detail: String?, onClick: (() -> Unit)?) {
     val supported = detail != null
     SettingsRow(
-        title,
+        stringResource(api.titleRes),
+        if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
         subtitle = if (detail != null) stringResource(R.string.inspect_supported, detail)
         else stringResource(R.string.inspect_not_offered),
         icon = if (supported) Icons.Filled.CheckCircle else Icons.Filled.Close,
         tint = if (supported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        trailing = if (onClick != null) {
+            { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
+        } else null,
     )
 }
 

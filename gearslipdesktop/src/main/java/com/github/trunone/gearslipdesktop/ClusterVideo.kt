@@ -37,6 +37,46 @@ internal class ClusterVideo(
     @Volatile private var started = false
     /** Configured and ready for focus requests. */
     @Volatile private var ready = false
+    /** Total Test mode: the cluster page owns this channel; normal focus requests and frames pause. */
+    @Volatile private var testPaused = false
+
+    fun pauseForTest() {
+        testPaused = true
+        synchronized(ackLock) {
+            inFlight = 0
+            ackLock.notifyAll()
+        }
+    }
+
+    fun resumeAfterTest() {
+        testPaused = false
+        if (running && ready) {
+            main.post(watchRoute)
+            source?.requestSyncFrame()
+        }
+    }
+
+    data class TestStats(
+        val ready: Boolean,
+        val started: Boolean,
+        val projected: Boolean,
+        val frames: Int,
+        val inFlight: Int,
+        val maxUnacked: Int,
+        val configIndex: Int,
+        val config: ServiceDiscovery.VideoConfig?,
+    )
+
+    fun testStats(): TestStats = TestStats(
+        ready = ready,
+        started = started,
+        projected = projected,
+        frames = frames,
+        inFlight = inFlight,
+        maxUnacked = maxUnacked,
+        configIndex = configIndex,
+        config = service.configs.getOrNull(configIndex) ?: service.configs.firstOrNull(),
+    )
     /** The car shows Gearslip's picture now; frames aren't sent while it shows its own. */
     @Volatile private var projected = false
     /** Gearslip has asked for the screen and not handed it back since. */
@@ -50,7 +90,7 @@ internal class ClusterVideo(
     @Volatile private var inFlight = 0
     @Volatile private var maxUnacked = 1
     @Volatile private var lastAckAt = 0L
-    private var frames = 0
+    @Volatile private var frames = 0
     /** The part of the picture the car's own gauges and bars leave clear, as the car last said. */
     private val clearArea = MutableStateFlow<Insets?>(null)
 
@@ -110,6 +150,10 @@ internal class ClusterVideo(
     private val watchRoute = object : Runnable {
         override fun run() {
             if (!running || !ready) return
+            if (testPaused) {
+                main.postDelayed(this, WATCH_MS)
+                return
+            }
             val route = com.github.trunone.gearslipdesktop.car.NavTurn.current() != null
             val now = System.currentTimeMillis()
             if (route) noRouteSince = 0L else if (noRouteSince == 0L) noRouteSince = now
@@ -176,6 +220,7 @@ internal class ClusterVideo(
 
     /** As on the main screen: wait for the car's acks rather than drop a frame. */
     private fun sendFrame(data: ByteArray, presentationTimeUs: Long) {
+        if (testPaused) return
         synchronized(ackLock) {
             while (running && inFlight >= maxUnacked) {
                 val since = System.currentTimeMillis() - lastAckAt
@@ -187,7 +232,7 @@ internal class ClusterVideo(
                 ackLock.wait(GearslipRunner.ACK_STALL_MS - since + 1)
             }
         }
-        if (!running || !projected) return
+        if (!running || !projected || testPaused) return
         val timestamp = ByteArray(8)
         for (i in 0 until 8) timestamp[i] = ((presentationTimeUs shr ((7 - i) * 8)) and 0xFF).toByte()
         synchronized(ackLock) { inFlight++ }

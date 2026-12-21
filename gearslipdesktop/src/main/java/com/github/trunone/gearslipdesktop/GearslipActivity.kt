@@ -57,6 +57,7 @@ import java.io.FileOutputStream
 class GearslipActivity : ComponentActivity(), Projection {
     private companion object {
         const val ACTION_CABLE_PERMISSION = "com.github.trunone.gearslipdesktop.CABLE_PERMISSION"
+        const val ACTION_DEBUG_INPUT = "com.github.trunone.gearslipdesktop.DEBUG_INPUT"
         /** Cable first: how long a car seen over Bluetooth waits for a cable before going wireless. */
         const val CABLE_GRACE_MS = 6_000L
         /** How long the desktop display has to answer before the car UI is shown instead. */
@@ -160,6 +161,28 @@ class GearslipActivity : ComponentActivity(), Projection {
                 start(accessory)
             } else {
                 GearslipLog.w("cable: Android's dialog was declined")
+            }
+        }
+    }
+
+    /** Debug builds only: simulates car InputReports for the Touchscreen and buttons test page. */
+    private val debugInputReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!BuildConfig.DEBUG || intent?.action != ACTION_DEBUG_INPUT) return
+            val r = runner ?: return
+            if (intent.hasExtra("touch_x")) {
+                r.debugInputTouch(
+                    intent.getIntExtra("touch_x", 0),
+                    intent.getIntExtra("touch_y", 0),
+                    intent.getIntExtra("touch_action", 0),
+                    intent.getIntExtra("touch_id", 0),
+                )
+            } else if (intent.hasExtra("keycode")) {
+                r.debugInputKey(
+                    intent.getIntExtra("keycode", 0),
+                    intent.getBooleanExtra("down", true),
+                    intent.getBooleanExtra("long", false),
+                )
             }
         }
     }
@@ -288,6 +311,7 @@ class GearslipActivity : ComponentActivity(), Projection {
 
         registerReceiver(detachReceiver, IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED), RECEIVER_NOT_EXPORTED)
         registerReceiver(cablePermissionReceiver, IntentFilter(ACTION_CABLE_PERMISSION), RECEIVER_NOT_EXPORTED)
+        if (BuildConfig.DEBUG) registerReceiver(debugInputReceiver, IntentFilter(ACTION_DEBUG_INPUT), RECEIVER_EXPORTED)
         handleIntent(intent)
     }
 
@@ -336,6 +360,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         com.github.trunone.gearslipdesktop.wireless.WirelessAuto.showApproval = null
         runCatching { unregisterReceiver(detachReceiver) }
         runCatching { unregisterReceiver(cablePermissionReceiver) }
+        if (BuildConfig.DEBUG) runCatching { unregisterReceiver(debugInputReceiver) }
         PhoneMirror.onStartRequested = null
         PhoneMirror.onTokenReady = null
         PhoneMirror.onEnded = null

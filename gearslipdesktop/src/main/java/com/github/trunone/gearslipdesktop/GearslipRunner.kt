@@ -2,6 +2,7 @@ package com.github.trunone.gearslipdesktop
 
 import android.os.Build
 import com.github.trunone.gearslipdesktop.audio.AudioLink
+import com.github.trunone.gearslipdesktop.audio.AudioTestPlayer
 import com.github.trunone.gearslipdesktop.audio.CarAudio
 import com.github.trunone.gearslipdesktop.audio.CarMic
 import com.github.trunone.gearslipdesktop.media.CarMediaStatus
@@ -56,7 +57,7 @@ class GearslipRunner(
     private val phoneIcons: () -> List<ByteArray> = { emptyList() },
     /** The head unit's full ServiceDiscoveryResponse, for the Connection page's inspection. */
     private val onServiceDiscovery: (ByteArray) -> Unit = {},
-) {
+) : CarApiTest.Sender {
     private val log = GearslipLog.tagged("PROTO")
 
     private enum class State { WAIT_VERSION, TLS_HANDSHAKE, WAIT_AUTH, WAIT_SDR, DONE }
@@ -180,6 +181,29 @@ class GearslipRunner(
     @Volatile private var resyncRequested = false
     @Volatile private var resyncAttempts = 0
     @Volatile private var lastKeyframeSentAt = 0L
+    @Volatile private var totalKeyframes = 0
+
+    // --- Car API test mode -------------------------------------------------------------------
+    /** Total Test mode: normal API traffic is paused while the session and its channels stay open. */
+    @Volatile private var testMode = false
+    /** Every channel the head unit offered, for keeping them all open in Test mode. */
+    private val discoveredChannels = LinkedHashSet<Int>()
+    private val openedChannels: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val confirmedOpen: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val audioTestPlayers = java.util.concurrent.ConcurrentHashMap<CarApi, AudioTestPlayer>()
+    private val vendorChannels = HashMap<Int, String>()
+    @Volatile private var wifiServiceChannel = -1
+    @Volatile private var bluetoothServiceChannel = -1
+    @Volatile private var clusterChannelId = -1
+    @Volatile private var videoCodecName = ""
+    @Volatile private var mediaStatusChannelId = -1
+    @Volatile private var phoneStatusChannelId = -1
+    @Volatile private var navStatusChannelId = -1
+    @Volatile private var mediaSampleThread: Thread? = null
+    @Volatile private var phoneSampleThread: Thread? = null
+    @Volatile private var navSampleThread: Thread? = null
+    @Volatile private var keyBindingSent = false
+    @Volatile private var sensorsSubscribed = false
 
     fun run() {
         // This thread reads the car's acks; audio waits on them, so it can't be left at the back.
@@ -241,6 +265,8 @@ class GearslipRunner(
             // the song played on, out of the phone's speaker once Gearslip gave it back.
             if (!stopped && state == State.DONE) CarServices.pausePhoneMedia()
             if (!stopped) audioLink?.close()
+            shutdownTestMode()
+            CarApiTest.endSession(this)
             writer.shutdown()
             if (drainWriterOnExit) writer.awaitTermination(2, TimeUnit.SECONDS)
             writer.shutdownNow()
@@ -294,10 +320,24 @@ class GearslipRunner(
         clusterVideo = null
         clusterNav?.stop()
         clusterNav = null
+        shutdownTestMode()
+        CarApiTest.endSession(this)
+        confirmedOpen.clear()
         lastSensorNight = null
         CarEnvironment.setSensorNight(null) // back to the clock until a car says otherwise
         projection?.onProjectionStopped()
         SessionStatus.disconnected()
+    }
+
+    /** Stops any test tone or sample override and leaves Test mode without touching the session. */
+    private fun shutdownTestMode() {
+        if (testMode) {
+            testMode = false
+            stopSampleThreads()
+            audioTestPlayers.values.forEach { p -> runCatching { p.disable() } }
+            CarApiTest.onTestModeApplied(false)
+        }
+        CarMic.current?.setTestMode(false)
     }
 
     /** Set while [sayGoodbye] waits for the car's ByeByeResponse. */
@@ -367,6 +407,30 @@ class GearslipRunner(
 
         if (frame.channel != Frames.CHANNEL_CONTROL) {
             if (state != State.DONE || !frame.encrypted) return
+            if (messageId == MSG_CHANNEL_OPEN_RESPONSE) {
+                val status = Protobuf.readInt32Field(body, 1) ?: 0
+                if (status == 0) confirmedOpen.add(frame.channel) else confirmedOpen.remove(frame.channel)
+            }
+            CarApiTest.observe(sent = false, channel = frame.channel, messageId = messageId, body = body)
+            if (testMode) {
+                val player = audioTestPlayerFor(frame.channel)
+                when {
+                    player != null -> player.onMessage(messageId, body)
+                    frame.channel == videoChannelId -> Unit // normal video handling paused; observe logged it
+                    frame.channel == clusterChannelId -> Unit
+                    frame.channel == mediaStatusChannelId -> Unit
+                    frame.channel == phoneStatusChannelId -> Unit
+                    frame.channel == navStatusChannelId -> Unit
+                    frame.channel == bluetoothServiceChannel -> Unit
+                    frame.channel == inputChannelId -> onInputMessage(messageId, body)
+                    frame.channel == sensorChannelId -> onSensorMessage(messageId, body)
+                    frame.channel == CarMic.current?.channelId -> CarMic.current?.onMessage(messageId, body)
+                    frame.channel in vendorChannels -> onVendorMessage(messageId, body)
+                    frame.channel == wifiServiceChannel -> onWifiProjectionMessage(messageId, body)
+                    else -> log.i("test mode: ignoring message id $messageId on channel ${frame.channel}")
+                }
+                return
+            }
             if (frame.channel == videoChannelId) {
                 onVideoMessage(messageId, body)
             } else if (frame.channel == inputChannelId) {
@@ -385,9 +449,9 @@ class GearslipRunner(
                 guidanceLink?.onMessage(messageId, body)
             } else if (frame.channel == CarBluetooth.channelId) {
                 CarBluetooth.onMessage(messageId, body)
-            } else if (frame.channel == vendorChannelId) {
+            } else if (frame.channel in vendorChannels) {
                 onVendorMessage(messageId, body)
-            } else if (frame.channel == wifiChannelId) {
+            } else if (frame.channel == wifiServiceChannel) {
                 onWifiProjectionMessage(messageId, body)
             } else if (frame.channel == CarMic.current?.channelId) {
                 CarMic.current?.onMessage(messageId, body)
@@ -423,10 +487,22 @@ class GearslipRunner(
             MSG_BYEBYE_RESPONSE -> goodbyeAnswer?.countDown() ?: log.i("<- ByeByeResponse")
             MSG_UNEXPECTED_MESSAGE, MSG_FRAMING_ERROR -> onProtocolError(messageId)
             AudioLink.MSG_FOCUS_RESPONSE -> {
-                // One answer for both sinks: it is the directions' while they wait on one.
                 val state = Protobuf.readInt32Field(body, 1) ?: 0
-                val guidance = guidanceLink
-                if (guidance != null && guidance.expectsFocusAnswer()) guidance.onFocus(state) else audioLink?.onFocus(state)
+                if (testMode) {
+                    val player = audioTestPlayers.values.firstOrNull { it.awaitingFocus }
+                        ?: audioTestPlayers.values.filter { it.focusRequestedAt > 0 }.maxByOrNull { it.focusRequestedAt }
+                    player?.onFocusResponse(state)
+                } else {
+                    // One answer for both sinks: it is the directions' while they wait on one.
+                    val guidance = guidanceLink
+                    if (guidance != null && guidance.expectsFocusAnswer()) {
+                        guidance.onFocus(state)
+                        CarApiTest.audioFocusResponse(CarApi.GUIDANCE_AUDIO, state)
+                    } else {
+                        audioLink?.onFocus(state)
+                        CarApiTest.audioFocusResponse(CarApi.MEDIA_AUDIO, state)
+                    }
+                }
             }
             else -> log.i("unhandled control message id=$messageId (${body.size} bytes) - continuing")
         }
@@ -690,7 +766,13 @@ class GearslipRunner(
                 "possible against THIS unit - portability to newer units is still unproven.",
         )
         state = State.DONE
+        CarApiTest.beginSession(this)
+        discoveredChannels.clear()
+        Wire.allBytes(Wire.fields(body), 1).forEach { channel ->
+            Wire.varint(Wire.fields(channel), 1)?.toInt()?.takeIf { it > 0 }?.let(discoveredChannels::add)
+        }
         startPhonePings()
+        startTestReporter()
         val info = ServiceDiscovery.findHeadUnitInfo(body)
         log.i("head unit: $info")
         SessionReport.headUnit(info.toString())
@@ -731,6 +813,11 @@ class GearslipRunner(
         }
         videoChannelId = video.serviceId
         videoConfigs = video.configs
+        videoCodecName = video.codecName
+        CarApiTest.register(CarApi.VIDEO, video.serviceId)
+        CarApiTest.updateVideo(cluster = false) {
+            it.copy(channel = video.serviceId, codecName = video.codecName)
+        }
 
         log.i("video service: channel=${video.serviceId} codec=${video.codecName} display=${video.displayId}")
         video.configs.forEachIndexed { index, config ->
@@ -761,6 +848,13 @@ class GearslipRunner(
             touchWidth = input.touchWidth
             touchPanelCoordinates = false
             touchHeight = input.touchHeight
+            CarApiTest.register(CarApi.INPUT, input.serviceId)
+            CarApiTest.setInputInfo(
+                input.keycodesSupported,
+                input.touchWidth,
+                input.touchHeight,
+                video.configs.firstOrNull()?.pixelSize(),
+            )
             log.i(
                 "input service: channel=${input.serviceId} touchscreen=" +
                     "${input.touchWidth}x${input.touchHeight} keycodes=${input.keycodesSupported}",
@@ -777,6 +871,22 @@ class GearslipRunner(
                 "audio sink: channel=${sink.serviceId} stream=${sink.streamName} codec=${sink.codecName} " +
                     sink.configs.joinToString(prefix = "[", postfix = "]") { "${it.sampleRate}Hz/${it.bits}bit/x${it.channels}" },
             )
+            val api = when (sink.streamType) {
+                ServiceDiscovery.STREAM_MEDIA -> CarApi.MEDIA_AUDIO
+                ServiceDiscovery.STREAM_GUIDANCE -> CarApi.GUIDANCE_AUDIO
+                2 -> CarApi.SYSTEM_AUDIO
+                4 -> CarApi.CALL_AUDIO
+                else -> null
+            } ?: return@forEach
+            CarApiTest.register(api, sink.serviceId)
+            CarApiTest.setAudioInfo(api, sink)
+            if (!audioTestPlayers.containsKey(api)) {
+                audioTestPlayers[api] = AudioTestPlayer(
+                    api, sink,
+                    sendOnChannel = { id, body -> send(id, body, encrypted = true, channel = sink.serviceId) },
+                    sendControl = { id, body -> send(id, body, encrypted = true) },
+                )
+            }
         }
         val media = ServiceDiscovery.pickMediaSink(sinks) ?: run {
             log.w("no media audio sink advertised - media apps will play on the phone only")
@@ -860,6 +970,8 @@ class GearslipRunner(
         }
         val config = mic.configs.first()
         log.i("car microphone: channel=${mic.serviceId} ${mic.codecName} ${config.sampleRate}Hz/${config.bits}bit/x${config.channels}")
+        CarApiTest.register(CarApi.MIC, mic.serviceId)
+        CarApiTest.setMicInfo(mic)
         CarMic.current = CarMic(
             mic,
             sendOnChannel = { id, body -> send(id, body, encrypted = true, channel = mic.serviceId) },
@@ -878,6 +990,8 @@ class GearslipRunner(
             return
         }
         log.i("media status channel: $channel")
+        mediaStatusChannelId = channel
+        CarApiTest.register(CarApi.MEDIA_STATUS, channel)
         mediaStatus = CarMediaStatus(channel) { id, body -> send(id, body, encrypted = true, channel = channel) }
         openChannel(channel)
     }
@@ -886,6 +1000,11 @@ class GearslipRunner(
     private fun startClusterVideo(serviceDiscoveryResponse: ByteArray) {
         val sink = ServiceDiscovery.findClusterVideoService(serviceDiscoveryResponse) ?: return
         log.i("cluster video sink: channel=${sink.serviceId} display=${sink.displayId} type=${sink.displayType}")
+        clusterChannelId = sink.serviceId
+        CarApiTest.register(CarApi.CLUSTER, sink.serviceId)
+        CarApiTest.updateVideo(cluster = true) {
+            it.copy(channel = sink.serviceId, codecName = sink.codecName, enabled = CarSettings.clusterVideoEnabled.value)
+        }
         if (!CarSettings.clusterVideoEnabled.value) {
             log.i("cluster screen is off in the car's Settings - leaving that sink alone")
             return
@@ -902,6 +1021,8 @@ class GearslipRunner(
             return
         }
         log.i("phone status channel: $channel")
+        phoneStatusChannelId = channel
+        CarApiTest.register(CarApi.PHONE_STATUS, channel)
         phoneStatus = com.github.trunone.gearslipdesktop.call.CarPhoneStatus(channel) { id, body ->
             send(id, body, encrypted = true, channel = channel)
         }
@@ -917,7 +1038,17 @@ class GearslipRunner(
      */
     private fun startVendorChannel(serviceDiscoveryResponse: ByteArray) {
         val vendors = ServiceDiscovery.findVendorServices(serviceDiscoveryResponse)
-        vendors.forEach { log.i("vendor channel ${it.serviceId}: ${it.name}") }
+        vendorChannels.clear()
+        vendors.forEach { vendor ->
+            log.i("vendor channel ${vendor.serviceId}: ${vendor.name}")
+            vendorChannels[vendor.serviceId] = vendor.name
+            CarApiTest.register(CarApi.VENDOR, vendor.serviceId, vendor.name)
+        }
+        val wifi = ServiceDiscovery.findWifiProjectionService(serviceDiscoveryResponse)
+        if (wifi != null) {
+            wifiServiceChannel = wifi
+            CarApiTest.register(CarApi.WIFI, wifi, "Wi-Fi projection")
+        }
         val gm = vendors.firstOrNull { it.name.startsWith("com.gm.") } ?: return
         vendorChannelId = gm.serviceId
         log.i("-> ChannelOpenRequest on GM's channel ${gm.serviceId}")
@@ -926,10 +1057,10 @@ class GearslipRunner(
         // also gets the two channels Gearslip had never opened: Bluetooth and Wi-Fi projection.
         // Only what arrives on them is logged, by message id and size, until one turns out to matter.
         CarBluetooth.announce("a GM car, issue #18")
-        ServiceDiscovery.findWifiProjectionService(serviceDiscoveryResponse)?.let { channel ->
-            wifiChannelId = channel
-            log.i("-> ChannelOpenRequest on the Wi-Fi projection channel $channel (a GM car, issue #18)")
-            openChannel(channel)
+        if (wifi != null) {
+            wifiChannelId = wifi
+            log.i("-> ChannelOpenRequest on the Wi-Fi projection channel $wifi (a GM car, issue #18)")
+            openChannel(wifi)
         }
     }
 
@@ -954,13 +1085,16 @@ class GearslipRunner(
             log.i("no Bluetooth service - the car can't be paired from here")
             return
         }
+        bluetoothServiceChannel = bluetooth.serviceId
+        CarApiTest.register(CarApi.BLUETOOTH, bluetooth.serviceId)
+        CarApiTest.setBluetoothInfo(bluetooth.serviceId, bluetooth.carAddress, bluetooth.pairingMethods)
         CarBluetooth.onCarConnected(
             bluetooth,
-            open = { openChannel(bluetooth.serviceId) },
-            send = { id, body -> send(id, body, encrypted = true, channel = bluetooth.serviceId) },
+            open = { if (!testMode) openChannel(bluetooth.serviceId) },
+            send = { id, body -> if (!testMode) send(id, body, encrypted = true, channel = bluetooth.serviceId) },
             // A car keeping its screen until it knows the phone may give it up now; ask again.
             answered = {
-                if (running && focusAsked && !videoStarted) {
+                if (!testMode && running && focusAsked && !videoStarted) {
                     log.i("the car answered on Bluetooth while keeping its screen - asking for it again")
                     requestProjectedFocus(withDisplay = true)
                 }
@@ -976,6 +1110,8 @@ class GearslipRunner(
         }
         val channel = navigation.serviceId
         log.i("navigation status channel: $channel")
+        navStatusChannelId = channel
+        CarApiTest.register(CarApi.NAV_STATUS, channel)
         clusterNav = ClusterNav(channel, navigation.minimumIntervalMs.toLong()) { id, body ->
             send(id, body, encrypted = true, channel = channel)
         }
@@ -998,6 +1134,8 @@ class GearslipRunner(
         sensorChannelId = sensors.serviceId
         sensorTypes = sensors.types
         log.i("sensor service: channel=${sensors.serviceId} types=${sensors.types}")
+        CarApiTest.register(CarApi.SENSORS, sensors.serviceId)
+        CarApiTest.setSensorTypes(sensors.types)
         CarSensors.onDiscovered(sensors.types)
         openChannel(sensors.serviceId)
     }
@@ -1053,22 +1191,22 @@ class GearslipRunner(
                     log.w("head unit refused the sensor channel (status=$status)")
                     return
                 }
+                // In Test mode the test page asks for the sensors it wants.
+                if (testMode) return
                 // SensorRequest { required SensorType type = 1; required int64 min_update_period = 2; }
                 // A period of 0 asks for every update the car sends.
-                sensorTypes.forEach { type ->
-                    send(
-                        MSG_SENSOR_START_REQUEST,
-                        Protobuf.varintField(1, type.toLong()) + Protobuf.varintField(2, 0L),
-                        encrypted = true, channel = sensorChannelId,
-                    )
-                    log.i("-> SensorStartRequest(sensor_type=$type)")
-                }
+                sensorTypes.forEach { type -> sendSensorStart(type) }
             }
 
-            MSG_SENSOR_START_RESPONSE ->
-                log.i("<- SensorStartResponse: status=${Protobuf.readInt32Field(body, 1)}")
+            MSG_SENSOR_START_RESPONSE -> {
+                val status = Protobuf.readInt32Field(body, 1) ?: 0
+                log.i("<- SensorStartResponse: status=$status")
+                CarApiTest.sensorStartResponse(status)
+            }
 
             MSG_SENSOR_EVENT_INDICATION -> {
+                CarApiTest.sensorEvent(body)
+                if (testMode) return
                 CarSensors.onEvent(body)
                 com.github.trunone.gearslipdesktop.car.CarData.onEvent(body)
                 logSensorEvent(body)
@@ -1076,15 +1214,29 @@ class GearslipRunner(
             }
 
             // SensorError { required SensorType sensor_type = 1; required SensorErrorType sensor_error_type = 2; }
-            MSG_SENSOR_ERROR -> log.w(
-                "<- SensorError: type=${Protobuf.readInt32Field(body, 1)} error=${Protobuf.readInt32Field(body, 2)}",
-            )
+            MSG_SENSOR_ERROR -> {
+                val type = Protobuf.readInt32Field(body, 1) ?: 0
+                val error = Protobuf.readInt32Field(body, 2) ?: 0
+                log.w("<- SensorError: type=$type error=$error")
+                CarApiTest.sensorError(type, error)
+            }
 
             else -> log.i("<- unhandled sensor message id=$messageId (${body.size} bytes)")
         }
     }
 
+    private fun sendSensorStart(type: Int) {
+        sensorsSubscribed = true
+        send(
+            MSG_SENSOR_START_REQUEST,
+            Protobuf.varintField(1, type.toLong()) + Protobuf.varintField(2, 0L),
+            encrypted = true, channel = sensorChannelId,
+        )
+        log.i("-> SensorStartRequest(sensor_type=$type)")
+    }
+
     private fun openChannel(serviceId: Int) {
+        openedChannels.add(serviceId)
         val request = Protobuf.varintField(1, 0L) +          // priority (sint32 zigzag: 0 -> 0)
             Protobuf.varintField(2, serviceId.toLong())      // service_id
         send(
@@ -1112,11 +1264,14 @@ class GearslipRunner(
             MSG_CHANNEL_OPEN_RESPONSE -> {
                 val status = Protobuf.readInt32Field(body, 1)
                 log.i("<- ChannelOpenResponse (input): status=$status")
-                if (status == 0) sendKeyBinding()
+                if (status == 0 && !testMode) sendKeyBinding()
             }
 
-            MSG_KEY_BINDING_RESPONSE ->
-                log.i("<- KeyBindingResponse: status=${Protobuf.readInt32Field(body, 1)}")
+            MSG_KEY_BINDING_RESPONSE -> {
+                val status = Protobuf.readInt32Field(body, 1) ?: 0
+                log.i("<- KeyBindingResponse: status=$status")
+                CarApiTest.onKeyBinding(status)
+            }
 
             MSG_INPUT_REPORT -> onInputReport(body)
 
@@ -1135,12 +1290,6 @@ class GearslipRunner(
         if (touch == null) {
             return
         }
-        // The 2018 Uconnect agrees to Exit but keeps showing our last frame and sending
-        // touches, which looked like a crash. A touch means our screen is still up there.
-        if (videoStarted && !videoProjected) {
-            log.w("the car said it took its screen back but still sends touches - showing ours again")
-            onVideoFocus(VIDEO_FOCUS_PROJECTED)
-        }
         val config = videoConfigs.getOrNull(selectedConfigIndex ?: 0)
         // The car crops its margin off the frame and measures taps from the corner of what it
         // shows, so they come in short by half the margin: the 2024 VW (margin 240) sent y=6,
@@ -1154,6 +1303,29 @@ class GearslipRunner(
         val (scaleX, scaleY) = touchScaleFor(config, touch)
         val (action, actionIndex, raw) =
             InputProtocol.touch(touch, size, shift.left, shift.top, scaleX, scaleY) ?: return
+        val asSent = InputProtocol.touch(touch, null)
+        CarApiTest.onTouch(
+            action, actionIndex,
+            raw.mapIndexed { i, p ->
+                val s = asSent?.points?.getOrNull(i)
+                CarApiTest.TouchPointView(
+                    id = p.id,
+                    rawX = s?.x?.toInt() ?: p.x.toInt(),
+                    rawY = s?.y?.toInt() ?: p.y.toInt(),
+                    frameX = p.x.toInt(),
+                    frameY = p.y.toInt(),
+                )
+            },
+            size,
+        )
+        // Total Test mode: show the touch on the test page, don't drive the car UI or desktop.
+        if (testMode) return
+        // The 2018 Uconnect agrees to Exit but keeps showing our last frame and sending
+        // touches, which looked like a crash. A touch means our screen is still up there.
+        if (videoStarted && !videoProjected) {
+            log.w("the car said it took its screen back but still sends touches - showing ours again")
+            onVideoFocus(VIDEO_FOCUS_PROJECTED)
+        }
         val points = if (df != null) {
             // Desktop mode: its display sits at [DesktopFrame.left], [DesktopFrame.top] in the
             // frame, so a frame tap moves into the display's own pixels.
@@ -1230,6 +1402,7 @@ class GearslipRunner(
      *   KeyBindingRequest { repeated int32 keycodes = 1 [packed = true]; }
      */
     private fun sendKeyBinding() {
+        keyBindingSent = true
         val keycodes = inputKeycodes.ifEmpty { CarKeys.WANTED }
         val packed = keycodes.fold(ByteArray(0)) { acc, code -> acc + Protobuf.varint(code.toLong()) }
         val body = Protobuf.varint(((1 shl 3) or 2).toLong()) + Protobuf.varint(packed.size.toLong()) + packed
@@ -1250,7 +1423,9 @@ class GearslipRunner(
             val keycode = Wire.varint(fields, 1)?.toInt() ?: continue
             val down = Wire.varint(fields, 2) == 1L
             val longPress = Wire.varint(fields, 4) == 1L
+            CarApiTest.onKey(keycode, down, longPress)
             log.i("<- key event: keycode=$keycode ${if (down) "down" else "up"}${if (longPress) " long" else ""}")
+            if (testMode) continue
             if (!CarKeys.onKey(keycode, down, longPress) && down) log.i("unhandled keycode=$keycode")
         }
     }
@@ -1265,7 +1440,9 @@ class GearslipRunner(
             val keycode = Wire.varint(fields, 1)?.toInt() ?: continue
             // int32, so a turn the other way arrives as a 64-bit two's complement varint.
             val delta = Wire.varint(fields, 2)?.toInt() ?: continue
+            CarApiTest.onRelative(keycode, delta)
             log.i("<- relative event: keycode=$keycode delta=$delta")
+            if (testMode) continue
             CarKeys.onRotate(delta)
         }
     }
@@ -1660,6 +1837,11 @@ class GearslipRunner(
      * makes it produce fewer frames, each one whole.
      */
     private fun sendVideoFrame(data: ByteArray, presentationTimeUs: Long, keyFrame: Boolean) {
+        // Total Test mode: the video test page owns the channel; normal frames pause.
+        if (testMode) {
+            synchronized(ackLock) { inEncoder.removeFirstOrNull() }
+            return
+        }
         // Out of the encoder, so no longer counted there: while it waits here for room it is
         // [waitingToSend]. Left in [inEncoder], it aged out after 250 ms of a long stall and let
         // a fresh frame into the encoder every 250 ms, a backlog of old frames for the car.
@@ -1707,6 +1889,7 @@ class GearslipRunner(
         send(MSG_MEDIA_DATA, timestamp + data, encrypted = true, channel = videoChannelId)
         reportTouchLatency(presentationTimeUs)
         framesSent++
+        if (keyFrame) totalKeyframes++
         if (framesSent <= 3 || keyFrame && framesSent % 30 == 0) {
             log.i(
                 "-> Data frame #$framesSent (${data.size} bytes, keyFrame=$keyFrame, " +
@@ -1743,6 +1926,7 @@ class GearslipRunner(
      * A [repeat] of a still screen's last frame waits until the car has none at all.
      */
     private fun hasRoomForFrame(repeat: Boolean): Boolean = synchronized(ackLock) {
+        if (testMode) return false
         val now = System.currentTimeMillis()
         while (inEncoder.isNotEmpty() && now - inEncoder.first() > ENCODE_LOST_MS) inEncoder.removeFirst()
         if (inFlight >= maxUnacked) ackWaitLeftLocked() // empties the window after a long silence
@@ -1950,6 +2134,7 @@ class GearslipRunner(
         channel: Int = Frames.CHANNEL_CONTROL,
         messageType: Int = Frames.MESSAGE_SPECIFIC,
     ) {
+        CarApiTest.observe(sent = true, channel = channel, messageId = messageId, body = body)
         val payload = byteArrayOf(
             ((messageId shr 8) and 0xFF).toByte(), (messageId and 0xFF).toByte(),
         ) + body
@@ -2153,6 +2338,337 @@ class GearslipRunner(
         }
     }
 
+    // --- Car API test mode -------------------------------------------------------------------
+
+    private fun audioTestPlayerFor(channel: Int): AudioTestPlayer? =
+        audioTestPlayers.values.firstOrNull { it.channelId == channel }
+
+    override fun setTestMode(enabled: Boolean): Boolean {
+        if (!running || stopped || state != State.DONE) return false
+        if (testMode == enabled) return true
+        testMode = enabled
+        if (enabled) enterTestMode() else exitTestMode()
+        CarApiTest.onTestModeApplied(enabled)
+        return true
+    }
+
+    private fun enterTestMode() {
+        log.i("TEST MODE ON: normal communication paused on every API; session and channels kept open")
+        stopSampleThreads()
+        audioLink?.pauseForTest()
+        guidanceLink?.pauseForTest()
+        mediaStatus?.pauseForTest()
+        phoneStatus?.pauseForTest()
+        clusterNav?.pauseForTest()
+        clusterVideo?.pauseForTest()
+        CarMic.current?.setTestMode(true)
+        audioTestPlayers.forEach { (api, player) ->
+            val link = when (api) {
+                CarApi.MEDIA_AUDIO -> audioLink
+                CarApi.GUIDANCE_AUDIO -> guidanceLink
+                else -> null
+            }
+            player.enable(
+                alreadyReady = link?.testReady == true,
+                configIndex = link?.testConfigIndex ?: 0,
+                maxUnacked = link?.testMaxUnacked ?: 4,
+                focusHeld = link?.testHasFocus == true,
+            )
+        }
+        val toOpen = discoveredChannels.filter { it !in openedChannels }
+        if (toOpen.isNotEmpty()) log.i("test mode: opening offered channels $toOpen")
+        toOpen.forEach { openChannel(it) }
+    }
+
+    private fun exitTestMode() {
+        log.i("TEST MODE OFF: normal communication resumes")
+        stopSampleThreads()
+        audioTestPlayers.forEach { (api, player) ->
+            // A Media or Guidance sink first opened and configured in Test mode is handed to the
+            // normal link, so phone audio and directions can use the open channel afterwards.
+            if (player.isReady) {
+                when (api) {
+                    CarApi.MEDIA_AUDIO -> audioLink?.adoptReadyAfterTest(player.activeConfigIndex, player.activeMaxUnacked)
+                    CarApi.GUIDANCE_AUDIO -> guidanceLink?.adoptReadyAfterTest(player.activeConfigIndex, player.activeMaxUnacked)
+                    else -> Unit
+                }
+            }
+            runCatching { player.stopTone() }
+            runCatching { player.disable() }
+        }
+        CarMic.current?.setTestMode(false)
+        clusterVideo?.resumeAfterTest()
+        mediaStatus?.resumeAfterTest()
+        phoneStatus?.resumeAfterTest()
+        clusterNav?.resumeAfterTest()
+        audioLink?.resumeAfterTest()
+        guidanceLink?.resumeAfterTest()
+        // Normal setup that Test mode held back for channels it opened or answered itself.
+        if (inputChannelId > 0 && inputChannelId in confirmedOpen && !keyBindingSent) sendKeyBinding()
+        if (sensorChannelId > 0 && sensorChannelId in confirmedOpen && !sensorsSubscribed) {
+            sensorTypes.forEach { sendSensorStart(it) }
+        }
+        // Bring the car's screen back to GearslipDesktop and make the next frame a keyframe.
+        if (videoChannelId > 0) requestProjectedFocus()
+        ackWaitMs = 0
+        stretcher?.redraw()
+        videoSource?.requestSyncFrame()
+    }
+
+    private fun stopSampleThreads() {
+        mediaSampleThread?.interrupt()
+        mediaSampleThread = null
+        phoneSampleThread?.interrupt()
+        phoneSampleThread = null
+        navSampleThread?.interrupt()
+        navSampleThread = null
+        CarApiTest.setSample(CarApi.MEDIA_STATUS, null)
+        CarApiTest.setSample(CarApi.PHONE_STATUS, null)
+        CarApiTest.setSample(CarApi.NAV_STATUS, null)
+    }
+
+    override fun openTestChannel(channel: Int): Boolean {
+        if (!running || stopped || state != State.DONE) return false
+        if (channel in openedChannels) return true
+        openChannel(channel)
+        return true
+    }
+
+    override fun playTone(api: CarApi, mask: Int): Boolean {
+        if (!testMode) return false
+        return audioTestPlayers[api]?.play(mask) == true
+    }
+
+    override fun stopTone(api: CarApi) {
+        audioTestPlayers[api]?.stopTone()
+    }
+
+    override fun requestSensors(): Boolean {
+        if (!testMode || sensorChannelId <= 0) return false
+        sensorTypes.forEach { sendSensorStart(it) }
+        return true
+    }
+
+    override fun startMicTest(): Boolean {
+        if (!testMode) return false
+        return CarMic.current?.startTestRecording() == true
+    }
+
+    override fun stopMicTest() {
+        CarMic.current?.stopTestRecording()
+    }
+
+    override fun sendMediaSample(kind: Int): Boolean {
+        if (!testMode || mediaStatusChannelId <= 0) return false
+        mediaSampleThread?.interrupt()
+        mediaSampleThread = null
+        if (kind == 0) {
+            CarApiTest.setSample(CarApi.MEDIA_STATUS, null)
+            return true
+        }
+        CarApiTest.setSample(CarApi.MEDIA_STATUS, "Sample: \"Test Track\" — Test Artist (playing)")
+        val thread = Thread({
+            var pos = 0
+            while (testMode && running && !Thread.currentThread().isInterrupted) {
+                val status = Protobuf.varintField(1, 2L) +
+                    Protobuf.stringField(2, "GearslipDesktop test") +
+                    Protobuf.varintField(3, pos.toLong()) +
+                    Protobuf.varintField(4, 0L) + Protobuf.varintField(5, 0L) + Protobuf.varintField(6, 0L)
+                send(MSG_MEDIA_STATUS, status, encrypted = true, channel = mediaStatusChannelId)
+                if (pos == 0) {
+                    val metadata = Protobuf.stringField(1, "Test Track") +
+                        Protobuf.stringField(2, "Test Artist") +
+                        Protobuf.stringField(3, "Test Album") +
+                        Protobuf.varintField(6, 180L)
+                    send(MSG_MEDIA_METADATA, metadata, encrypted = true, channel = mediaStatusChannelId)
+                }
+                try {
+                    Thread.sleep(1_000)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                pos++
+            }
+        }, "gearslip-media-sample")
+        thread.isDaemon = true
+        mediaSampleThread = thread
+        thread.start()
+        return true
+    }
+
+    override fun sendPhoneSample(kind: Int): Boolean {
+        if (!testMode || phoneStatusChannelId <= 0) return false
+        phoneSampleThread?.interrupt()
+        phoneSampleThread = null
+        if (kind == 0) {
+            send(MSG_PHONE_STATUS, ByteArray(0), encrypted = true, channel = phoneStatusChannelId)
+            CarApiTest.setSample(CarApi.PHONE_STATUS, null)
+            return true
+        }
+        fun call(state: Int, seconds: Int): ByteArray =
+            Protobuf.varintField(1, state.toLong()) +
+                Protobuf.varintField(2, seconds.toLong()) +
+                Protobuf.stringField(3, "+15550100") +
+                Protobuf.stringField(4, "Test Caller")
+        fun update(state: Int, seconds: Int): ByteArray = Protobuf.bytesField(1, call(state, seconds))
+        if (kind == 1) {
+            send(MSG_PHONE_STATUS, update(4, 0), encrypted = true, channel = phoneStatusChannelId)
+            CarApiTest.setSample(CarApi.PHONE_STATUS, "Sample: ringing — Test Caller")
+            return true
+        }
+        val state = if (kind == 3) 6 else 1
+        CarApiTest.setSample(
+            CarApi.PHONE_STATUS,
+            if (kind == 3) "Sample: in call, muted — Test Caller" else "Sample: in call — Test Caller",
+        )
+        val thread = Thread({
+            var seconds = 0
+            while (testMode && running && !Thread.currentThread().isInterrupted) {
+                send(MSG_PHONE_STATUS, update(state, seconds), encrypted = true, channel = phoneStatusChannelId)
+                try {
+                    Thread.sleep(1_000)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                seconds++
+            }
+        }, "gearslip-phone-sample")
+        thread.isDaemon = true
+        phoneSampleThread = thread
+        thread.start()
+        return true
+    }
+
+    override fun sendNavSample(kind: Int): Boolean {
+        if (!testMode || navStatusChannelId <= 0) return false
+        navSampleThread?.interrupt()
+        navSampleThread = null
+        if (kind == 0) {
+            send(MSG_NAV_STATUS, Protobuf.varintField(1, 2L), encrypted = true, channel = navStatusChannelId)
+            CarApiTest.setSample(CarApi.NAV_STATUS, null)
+            return true
+        }
+        CarApiTest.setSample(CarApi.NAV_STATUS, "Sample: turn right onto Test Road, 200 m")
+        val thread = Thread({
+            while (testMode && running && !Thread.currentThread().isInterrupted) {
+                send(MSG_NAV_STATUS, Protobuf.varintField(1, 1L), encrypted = true, channel = navStatusChannelId)
+                send(
+                    MSG_NAV_TURN,
+                    Protobuf.stringField(1, "Test Road") + Protobuf.varintField(2, 2L) + Protobuf.varintField(3, 4L),
+                    encrypted = true, channel = navStatusChannelId,
+                )
+                send(
+                    MSG_NAV_DISTANCE,
+                    Protobuf.varintField(1, 200L) + Protobuf.varintField(2, 8L) +
+                        Protobuf.varintField(3, 200_000L) + Protobuf.varintField(4, 1L),
+                    encrypted = true, channel = navStatusChannelId,
+                )
+                try {
+                    Thread.sleep(1_000)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }, "gearslip-nav-sample")
+        thread.isDaemon = true
+        navSampleThread = thread
+        thread.start()
+        return true
+    }
+
+    override fun requestVideoFocus(cluster: Boolean, projected: Boolean): Boolean {
+        if (!testMode || !running || state != State.DONE) return false
+        val channel = if (cluster) clusterChannelId else videoChannelId
+        if (channel <= 0) return false
+        val mode = if (projected) VIDEO_FOCUS_PROJECTED else VIDEO_FOCUS_NATIVE
+        val reason = if (projected) 0L else VIDEO_FOCUS_REASON_LAUNCH_NATIVE.toLong()
+        val body = Protobuf.varintField(1, channel.toLong()) +
+            Protobuf.varintField(2, mode.toLong()) + Protobuf.varintField(3, reason)
+        send(MSG_VIDEO_FOCUS_REQUEST, body, encrypted = true, channel = channel)
+        return true
+    }
+
+    /** Pushes live video and audio state to the API test pages every half second. */
+    private fun startTestReporter() {
+        Thread({
+            var lastFrames = framesSent
+            var lastAt = System.currentTimeMillis()
+            while (running) {
+                try {
+                    Thread.sleep(500)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (!running) break
+                val now = System.currentTimeMillis()
+                val dt = (now - lastAt).coerceAtLeast(1)
+                val sent = framesSent
+                val fps = (sent - lastFrames) * 1000f / dt
+                lastFrames = sent
+                lastAt = now
+                val videoFocus = if (videoProjected) VIDEO_FOCUS_PROJECTED else VIDEO_FOCUS_NATIVE
+                CarApiTest.updateVideo(cluster = false) {
+                    it.copy(
+                        channel = videoChannelId.takeIf { c -> c > 0 },
+                        codecName = videoCodecName,
+                        framesSent = sent,
+                        acks = acksSeen,
+                        inFlight = inFlight,
+                        maxUnacked = maxUnacked,
+                        fps = fps,
+                        keyframes = totalKeyframes,
+                        focusMode = if (videoStarted && !testMode) videoFocus else it.focusMode,
+                    )
+                }
+                if (!testMode) {
+                    CarApiTest.updateAudio(CarApi.MEDIA_AUDIO) { a ->
+                        val link = audioLink
+                        if (link == null) a else a.copy(ready = link.testReady, started = link.streaming)
+                    }
+                    CarApiTest.updateAudio(CarApi.GUIDANCE_AUDIO) { a ->
+                        val link = guidanceLink
+                        if (link == null) a else a.copy(ready = link.testReady, started = link.streaming)
+                    }
+                }
+                val cv = clusterVideo
+                if (cv != null) {
+                    val st = cv.testStats()
+                    CarApiTest.updateVideo(cluster = true) {
+                        it.copy(
+                            channel = clusterChannelId.takeIf { c -> c > 0 },
+                            framesSent = st.frames,
+                            inFlight = st.inFlight,
+                            maxUnacked = st.maxUnacked,
+                            focusMode = if (!testMode) (if (st.projected) VIDEO_FOCUS_PROJECTED else VIDEO_FOCUS_NATIVE) else it.focusMode,
+                            enabled = CarSettings.clusterVideoEnabled.value,
+                            routeActive = com.github.trunone.gearslipdesktop.car.NavTurn.current() != null,
+                        )
+                    }
+                }
+            }
+        }, "gearslip-test-state").apply { isDaemon = true; start() }
+    }
+
+    // --- Debug input simulation for the API test pages ---------------------------------------
+
+    /** Debug builds only: feeds a synthetic touch through the same path as a car InputReport. */
+    internal fun debugInputTouch(x: Int, y: Int, action: Int, id: Int) {
+        val pointer = Protobuf.varintField(1, x.toLong()) +
+            Protobuf.varintField(2, y.toLong()) + Protobuf.varintField(3, id.toLong())
+        val touch = Protobuf.bytesField(1, pointer) + Protobuf.varintField(2, 0L) + Protobuf.varintField(3, action.toLong())
+        val report = Protobuf.varintField(1, System.currentTimeMillis()) + Protobuf.bytesField(3, touch)
+        onInputReport(report)
+    }
+
+    /** Debug builds only: feeds a synthetic button through the same path as a car InputReport. */
+    internal fun debugInputKey(keycode: Int, down: Boolean, longPress: Boolean) {
+        val key = Protobuf.varintField(1, keycode.toLong()) +
+            Protobuf.varintField(2, if (down) 1L else 0L) +
+            Protobuf.varintField(4, if (longPress) 1L else 0L)
+        val report = Protobuf.varintField(1, System.currentTimeMillis()) + Protobuf.bytesField(4, Protobuf.bytesField(1, key))
+        onInputReport(report)
+    }
+
     private var liveNotedAt = 0L
 
     internal companion object {
@@ -2211,6 +2727,14 @@ class GearslipRunner(
         const val MSG_VIDEO_FOCUS_REQUEST = 32775
         const val MSG_VIDEO_FOCUS_NOTIFICATION = 32776
         const val MSG_VIDEO_UI_CONFIG = 32777
+
+        // Media, phone and navigation status channels used by the API test pages' samples.
+        private const val MSG_MEDIA_STATUS = 32769
+        private const val MSG_MEDIA_METADATA = 32771
+        private const val MSG_PHONE_STATUS = 32769
+        private const val MSG_NAV_STATUS = 32771
+        private const val MSG_NAV_TURN = 32772
+        private const val MSG_NAV_DISTANCE = 32773
 
         // aap_protobuf/service/sensor/... - same "first specific message on this channel type
         // starts at 0x8000" numbering as media/input above.
