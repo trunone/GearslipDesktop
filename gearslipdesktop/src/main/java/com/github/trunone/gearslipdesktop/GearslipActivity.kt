@@ -21,7 +21,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
-import androidx.car.app.CarToast
 import android.content.res.Configuration
 import com.github.trunone.gearslipdesktop.audio.AudioCaptureService
 import com.github.trunone.gearslipdesktop.audio.CarAudio
@@ -31,8 +30,8 @@ import com.github.trunone.gearslipdesktop.mirror.TouchRelayService
 import com.github.trunone.gearslipdesktop.car.CarEnvironment
 import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarSettings
-import com.github.trunone.gearslipdesktop.car.CarToasts
 import com.github.trunone.gearslipdesktop.car.CarUi
+import com.github.trunone.gearslipdesktop.car.DesktopModeWarning
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
@@ -414,6 +413,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     private fun showCarUi() {
         val target = surface ?: return
         if (screenProjector != null || desktop != null) return
+        DesktopModeWarning.clear()
         if (CarSettings.desktopMode.value && startDesktop(target)) return
         startCarUi(target)
     }
@@ -463,11 +463,11 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     /**
-     * Tells the driver, once the car UI is back, why desktop mode didn't appear: without it the
-     * switch looks like it did nothing when Shizuku isn't running or allowed.
+     * Tells the driver on the car screen why desktop mode didn't appear: without it the switch
+     * looks like it did nothing when Shizuku isn't running, enabled or allowed.
      */
     private fun warnDesktopFallback(text: String) {
-        CarToasts.show(this, text, CarToast.LENGTH_LONG)
+        DesktopModeWarning.show(text)
     }
 
     /** Ends the desktop display, if any, freeing the shell's display and its encoder surface. */
@@ -841,6 +841,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         runOnUiThread {
             PhoneMirror.requestStop()
             CarKeys.focusSink = null
+            DesktopModeWarning.clear()
             stopDesktop()
             screenProjector?.stop()
             screenProjector = null
