@@ -423,7 +423,10 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
                     )
                 }
                 CarGroup.SCREEN -> CarScreenSection()
-                CarGroup.CONNECTION -> CertificateSection()
+                CarGroup.CONNECTION -> {
+                    CertificateSection()
+                    CarInspectionSection()
+                }
                 CarGroup.PERMISSIONS -> PermissionsSection(titled = false)
                 CarGroup.USAGE -> {
                     val context = androidx.compose.ui.platform.LocalContext.current

@@ -54,6 +54,8 @@ class GearslipRunner(
     private val wireless: Boolean = false,
     /** Gearslip's icon as 32, 64 and 128 px PNGs, for the car's phone tile. See [PhoneIcons]. */
     private val phoneIcons: () -> List<ByteArray> = { emptyList() },
+    /** The head unit's full ServiceDiscoveryResponse, for the Connection page's inspection. */
+    private val onServiceDiscovery: (ByteArray) -> Unit = {},
 ) {
     private val log = GearslipLog.tagged("PROTO")
 
@@ -674,6 +676,7 @@ class GearslipRunner(
     private fun onServiceDiscoveryResponse(body: ByteArray) {
         if (state != State.WAIT_SDR) return
         log.i("<- ServiceDiscoveryResponse (${body.size} bytes, decrypted successfully)")
+        runCatching { onServiceDiscovery(body) }
         // Field 5 is the car's serial number, and the Bluetooth service carries the car's
         // Bluetooth address. Either one identifies the car, and logs get shared, so both stay out.
         val described = Protobuf.describe(body)
