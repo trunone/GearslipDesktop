@@ -348,13 +348,28 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             modifier = Modifier.padding(start = 4.dp),
         )
         SettingsCard {
+            Choice(
+                stringResource(R.string.car_screen_mode),
+                listOf(
+                    false to stringResource(R.string.car_screen_mode_car_ui),
+                    true to stringResource(R.string.car_desktop_mode),
+                ),
+                desktopMode,
+                CarSettings::setDesktopMode,
+                note = stringResource(R.string.car_screen_mode_note),
+            )
+            if (desktopMode) {
+                SettingsDivider()
+                DesktopStartRow()
+                DesktopModeShizukuWarning()
+            }
             CarGroup.entries
                 .filter { !it.isApp }
                 // Desktop mode shows the phone's own launcher, not Gearslip's car UI: only the
                 // settings that still reach it stay.
                 .filter { !desktopMode || it in DESKTOP_GROUPS }
-                .forEachIndexed { i, group ->
-                    if (i > 0) SettingsDivider()
+                .forEach { group ->
+                    SettingsDivider()
                     SettingsRow(
                         stringResource(group.title),
                         Modifier.clickable { onOpen(group) },
@@ -652,31 +667,15 @@ val appColors by CarSettings.appColors.collectAsState()
         }
         CarGroup.BROWSER -> BrowserSettingsRows { WebPageRow() }
         CarGroup.MORE -> {
-            Choice(
-                stringResource(R.string.car_screen_mode),
-                listOf(
-                    false to stringResource(R.string.car_screen_mode_car_ui),
-                    true to stringResource(R.string.car_desktop_mode),
-                ),
-                desktopMode,
-                CarSettings::setDesktopMode,
-                note = stringResource(R.string.car_screen_mode_note),
-            )
-            if (desktopMode) {
-                SettingsDivider()
-                DesktopStartRow()
-            }
-            if (desktopMode) DesktopModeShizukuWarning()
             if (!desktopMode) {
-                SettingsDivider()
                 Toggle(
                     stringResource(R.string.car_cluster_video),
                     clusterVideo,
                     CarSettings::setClusterVideoEnabled,
                     note = stringResource(R.string.car_cluster_video_note),
                 )
+                SettingsDivider()
             }
-            SettingsDivider()
             Toggle(stringResource(R.string.car_experimental), experimental, CarSettings::setExperimentalFeaturesEnabled, note = stringResource(R.string.car_experimental_note))
             if (experimental) {
                 if (!desktopMode) {
