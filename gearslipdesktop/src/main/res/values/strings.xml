@@ -1360,4 +1360,27 @@
     <string name="api_test_vendor_none">No vendor channels offered.</string>
     <string name="api_test_raw_count">%1$d messages</string>
     <string name="api_test_channel_label">Channel %1$d</string>
+
+    <string name="desktop_start_title">Start launcher</string>
+    <string name="desktop_start_note">What opens on the car screen when desktop mode starts. Applies on the next connection.</string>
+    <string name="desktop_start_current_none">None</string>
+    <string name="desktop_start_current_system">System default</string>
+    <string name="desktop_start_current_launcher">Launcher: %1$s</string>
+    <string name="desktop_start_current_app">App: %1$s</string>
+    <string name="desktop_start_current_missing">Unavailable app</string>
+    <string name="desktop_start_current_short">Current: %1$s</string>
+    <string name="desktop_start_none">None</string>
+    <string name="desktop_start_none_sub">Don\'t launch anything; the system may still show the default launcher.</string>
+    <string name="desktop_start_system">System default</string>
+    <string name="desktop_start_system_sub">Start the phone\'s default home screen.</string>
+    <string name="desktop_start_launchers">Launcher apps</string>
+    <string name="desktop_start_launchers_sub">Choose an installed launcher.</string>
+    <string name="desktop_start_any">Any app</string>
+    <string name="desktop_start_any_sub">Choose any installed app that has a launchable activity.</string>
+    <string name="desktop_start_pick_launcher">Choose a launcher</string>
+    <string name="desktop_start_pick_app">Choose an app</string>
+    <string name="desktop_start_search">Search apps</string>
+    <string name="desktop_start_loading">Loading apps…</string>
+    <string name="desktop_start_empty_launchers">No launcher apps found.</string>
+    <string name="desktop_start_empty_apps">No apps found.</string>
 </resources>

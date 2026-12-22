@@ -61,6 +61,9 @@ enum class TouchScale { AUTO, AS_SENT, SCALED }
 /** When the nav bar gets out of the way: never, during a route, or whenever the map is up. */
 enum class NavBarMode { SHOW, HIDE_NAVIGATING, HIDE }
 
+/** What desktop mode starts on the car display when it connects. */
+enum class DesktopStart { NONE, SYSTEM_DEFAULT, APP }
+
 /**
  * Settings changed from the car screen itself. Held as flows so the car UI reacts the moment a
  * button is tapped, and persisted through [AppSettings] so they survive the next connection.
@@ -89,6 +92,8 @@ private const val KEY_LOCATION_WARNING = "car_location_warning"
     private const val KEY_PLAYER_LEFT = "car_player_left"
     private const val KEY_NAV_MIC = "car_nav_mic"
     private const val KEY_DESKTOP_MODE = "car_desktop_mode"
+    private const val KEY_DESKTOP_START = "car_desktop_start"
+    private const val KEY_DESKTOP_START_APP = "car_desktop_start_app"
 private const val KEY_APP_COLORS = "car_app_colors"
     private const val KEY_DEFAULT_HIDDEN = "car_default_hidden"
     private const val KEY_THEME = "car_app_theme"
@@ -152,6 +157,8 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     private val playerLeftFlow = MutableStateFlow(false)
     private val navMicFlow = MutableStateFlow(true)
     private val desktopModeFlow = MutableStateFlow(true)
+    private val desktopStartFlow = MutableStateFlow(DesktopStart.SYSTEM_DEFAULT)
+    private val desktopStartAppFlow = MutableStateFlow<String?>(null)
     private val appColorsFlow = MutableStateFlow(true)
     private val themeFlow = MutableStateFlow(AppTheme.PHONE)
     val appTheme: StateFlow<AppTheme> = themeFlow
@@ -411,6 +418,12 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
      */
     val desktopMode: StateFlow<Boolean> = desktopModeFlow
 
+    /** What desktop mode starts on the car display: nothing, the system home, or a chosen component. */
+    val desktopStart: StateFlow<DesktopStart> = desktopStartFlow
+
+    /** Flattened ComponentName chosen when [desktopStart] is [DesktopStart.APP]. */
+    val desktopStartApp: StateFlow<String?> = desktopStartAppFlow
+
     /** Nav bar buttons, the Apps page and app screens wear the colour each app's icon is drawn on. */
     val appColors: StateFlow<Boolean> = appColorsFlow
 
@@ -609,6 +622,10 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         playerLeftFlow.value = AppSettings.getString(app, KEY_PLAYER_LEFT, "false") == "true"
         navMicFlow.value = AppSettings.getString(app, KEY_NAV_MIC, "true") == "true"
         desktopModeFlow.value = AppSettings.getString(app, KEY_DESKTOP_MODE, "true") == "true"
+        desktopStartFlow.value = runCatching {
+            DesktopStart.valueOf(AppSettings.getString(app, KEY_DESKTOP_START, DesktopStart.SYSTEM_DEFAULT.name))
+        }.getOrDefault(DesktopStart.SYSTEM_DEFAULT)
+        desktopStartAppFlow.value = AppSettings.getString(app, KEY_DESKTOP_START_APP, "").ifEmpty { null }
         appColorsFlow.value = AppSettings.getString(app, KEY_APP_COLORS, "true") == "true"
         pipeAudioFlow.value = AppSettings.getString(app, KEY_PIPE_AUDIO, "true") == "true"
         // Until the driver sets it, on for USB audio and off for Bluetooth, where the map app's
@@ -740,6 +757,19 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     fun setDesktopMode(on: Boolean) {
         desktopModeFlow.value = on
         AppSettings.putString(app, KEY_DESKTOP_MODE, on.toString())
+    }
+
+    /**
+     * What desktop mode starts on the car display. [component] is a flattened ComponentName and is
+     * required for [DesktopStart.APP], ignored otherwise.
+     */
+    fun setDesktopStart(mode: DesktopStart, component: String? = null) {
+        val chosen = if (mode == DesktopStart.APP) component?.takeIf { it.isNotBlank() } else null
+        if (mode == DesktopStart.APP && chosen == null) return
+        desktopStartFlow.value = mode
+        desktopStartAppFlow.value = chosen
+        AppSettings.putString(app, KEY_DESKTOP_START, mode.name)
+        AppSettings.putString(app, KEY_DESKTOP_START_APP, chosen.orEmpty())
     }
 
     fun setPlayerLeft(on: Boolean) {

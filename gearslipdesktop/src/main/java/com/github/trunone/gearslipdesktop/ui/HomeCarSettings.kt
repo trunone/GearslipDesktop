@@ -662,6 +662,10 @@ val appColors by CarSettings.appColors.collectAsState()
                 CarSettings::setDesktopMode,
                 note = stringResource(R.string.car_screen_mode_note),
             )
+            if (desktopMode) {
+                SettingsDivider()
+                DesktopStartRow()
+            }
             if (desktopMode) DesktopModeShizukuWarning()
             if (!desktopMode) {
                 SettingsDivider()

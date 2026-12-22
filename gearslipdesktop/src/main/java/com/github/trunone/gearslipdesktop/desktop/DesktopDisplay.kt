@@ -15,6 +15,7 @@ import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.TouchPoint
 import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarSettings
+import com.github.trunone.gearslipdesktop.car.DesktopStart
 import com.github.trunone.gearslipdesktop.shizuku.IShellService
 import com.github.trunone.gearslipdesktop.shizuku.ShellBridge
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
@@ -72,8 +73,10 @@ class DesktopDisplay(context: Context) {
     val active: Boolean get() = displayId >= 0
 
     /**
-     * Makes the display on [surface] at the car's frame size and starts the default launcher on
-     * it. [onReady] or [onFailed] runs on the main thread, never after [stop].
+     * Makes the display on [surface] at the car's frame size and starts what the "Start launcher"
+     * setting chose on it: the system's default launcher, a specific launcher or app, or nothing
+     * (the system may still put its default launcher there). [onReady] or [onFailed] runs on the
+     * main thread, never after [stop].
      */
     fun start(
         surface: Surface,
@@ -98,6 +101,32 @@ class DesktopDisplay(context: Context) {
                 return@call
             }
             displayId = id
+            val startMode = CarSettings.desktopStart.value
+            val startComponent = CarSettings.desktopStartApp.value
+            if (startMode == DesktopStart.NONE) {
+                // Nothing is started; the system may put its default launcher here by itself.
+                val top = awaitTop(shell, id, TOP_CHECKS_FIRST)
+                if (stopped) return@call
+                if (top != null) log.i("no start app chosen; the system shows $top on display $id")
+                else log.i("no start app chosen; display $id is empty")
+                main.post { if (!stopped) onReady() }
+                return@call
+            }
+            if (startMode == DesktopStart.APP && startComponent != null) {
+                log.i("desktop start: launching $startComponent on display $id")
+                val code = runCatching { shell.launch(startComponent, id) }.getOrDefault(-1)
+                if (code != 0) log.w("am start of $startComponent exited $code on display $id")
+                if (awaitPackage(shell, id, startComponent.substringBefore('/'), TOP_CHECKS_APP)) {
+                    if (stopped) return@call
+                    log.i("the chosen app ($startComponent) is on display $id, ${width}x$height @ ${densityDpi}dpi")
+                    main.post { if (!stopped) onReady() }
+                    return@call
+                }
+                if (stopped) return@call
+                log.w("the chosen app $startComponent didn't come up on display $id - using the system default launcher")
+            } else if (startMode == DesktopStart.APP) {
+                log.w("no start app chosen for desktop mode - using the system default launcher")
+            }
             // The display counts as a decorated screen, so the system usually starts its launcher
             // by itself. Give it a moment, then start the default launcher explicitly if the
             // display is still empty.
@@ -127,6 +156,17 @@ class DesktopDisplay(context: Context) {
             Thread.sleep(TOP_CHECK_MS)
         }
         return null
+    }
+
+    /** Waits until [pkg] is the resumed package on [id]; false if it doesn't come up in time. */
+    private fun awaitPackage(shell: IShellService, id: Int, pkg: String, checks: Int): Boolean {
+        for (i in 0 until checks) {
+            if (stopped) return false
+            val top = runCatching { shell.topPackage(id) }.getOrNull()
+            if (top == pkg) return true
+            Thread.sleep(TOP_CHECK_MS)
+        }
+        return false
     }
 
     /** Tears the display down; safe to call at any point, including while [start] is still working. */
@@ -227,6 +267,21 @@ class DesktopDisplay(context: Context) {
     /** The car's Phone button: open the phone's dialer on the display. */
     fun openDialer() = launchOnDisplay("android.intent.action.DIAL", "", "")
 
+    /** The car's Home button with a chosen start app: opens that app on the display again. */
+    fun openStartApp() {
+        val component = CarSettings.desktopStartApp.value ?: return
+        val id = displayId
+        if (id < 0) return
+        ShellBridge.call { shell ->
+            if (displayId != id) return@call
+            val code = runCatching { shell.launch(component, id) }.getOrDefault(-1)
+            if (code != 0) {
+                log.w("am start $component exited $code on display $id - opening the home screen instead")
+                runCatching { shell.launchHome(id) }
+            }
+        }
+    }
+
     private fun launchOnDisplay(action: String, category: String, data: String) {
         val id = displayId
         if (id < 0) return
@@ -245,5 +300,7 @@ class DesktopDisplay(context: Context) {
         const val TOP_CHECKS_FIRST = 6
         /** Then, after starting the default launcher explicitly: three seconds. */
         const val TOP_CHECKS_AFTER_LAUNCH = 12
+        /** How long a chosen start app gets to come to the front. */
+        const val TOP_CHECKS_APP = 16
     }
 }

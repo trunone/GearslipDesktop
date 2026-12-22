@@ -30,6 +30,7 @@ import com.github.trunone.gearslipdesktop.mirror.TouchRelayService
 import com.github.trunone.gearslipdesktop.car.CarEnvironment
 import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarSettings
+import com.github.trunone.gearslipdesktop.car.DesktopStart
 import com.github.trunone.gearslipdesktop.car.CarUi
 import com.github.trunone.gearslipdesktop.car.DesktopModeWarning
 import com.github.trunone.gearslipdesktop.car.Prefetch
@@ -515,8 +516,19 @@ class GearslipActivity : ComponentActivity(), Projection {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME,
+            KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_TAB, CarKeys.KEYCODE_SHIFT_TAB -> display.key(keyCode, down)
+            KeyEvent.KEYCODE_HOME -> {
+                // With a chosen start app, Home returns to it instead of the system default launcher.
+                if (CarSettings.desktopStart.value == DesktopStart.APP) {
+                    if (down) {
+                        GearslipLog.i("desktop keys: returning to the start app")
+                        display.openStartApp()
+                    }
+                } else {
+                    display.key(KeyEvent.KEYCODE_HOME, down)
+                }
+            }
             KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST ->
                 display.systemKey(KeyEvent.KEYCODE_VOICE_ASSIST, down)
             CarKeys.KEYCODE_MEDIA -> if (down) {
