@@ -32,9 +32,9 @@ import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.DesktopStart
 import com.github.trunone.gearslipdesktop.car.CarUi
-import com.github.trunone.gearslipdesktop.car.DesktopModeWarning
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
+import com.github.trunone.gearslipdesktop.desktop.DesktopModeFallbackScreen
 import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.desktop.desktopFallbackWarning
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
@@ -439,14 +439,13 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     /**
      * Draws the car's screen: the streamed desktop display when desktop mode is on, otherwise
-     * Gearslip's car UI. Anything that fails on the way leaves the car UI up instead.
+     * Gearslip's car UI. Desktop mode never falls back to the car UI: when it can't start, the
+     * car screen shows a warning on a plain dark screen instead.
      */
     private fun showCarUi() {
         val target = surface ?: return
         if (screenProjector != null || desktop != null) return
-        DesktopModeWarning.clear()
-        if (CarSettings.desktopMode.value && startDesktop(target)) return
-        startCarUi(target)
+        if (CarSettings.desktopMode.value) startDesktop(target) else startCarUi(target)
     }
 
     private fun startCarUi(target: Surface) {
@@ -456,28 +455,27 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     /**
-     * Tries the desktop display on the encoder's surface. False when Shizuku isn't running and
-     * allowed, so the caller draws the car UI instead; a shell that doesn't answer or a launcher
-     * that doesn't come up falls back to the car UI from the callbacks.
+     * Tries the desktop display on the encoder's surface. When Shizuku isn't running and
+     * allowed, a shell doesn't answer, or the launcher doesn't come up, the car screen gets the
+     * fallback warning instead — never the car UI.
      */
-    private fun startDesktop(target: Surface): Boolean {
+    private fun startDesktop(target: Surface) {
         ShizukuSetup.refresh()
         val shizuku = ShizukuSetup.state.value
         if (shizuku != ShizukuSetup.State.READY) {
-            GearslipLog.w("desktop: Shizuku is ${shizuku.name.lowercase()} - showing the car UI")
-            warnDesktopFallback(getString(desktopFallbackWarning(shizuku)))
-            return false
+            GearslipLog.w("desktop: Shizuku is ${shizuku.name.lowercase()} - showing the fallback warning screen")
+            showDesktopFallback(target, getString(desktopFallbackWarning(shizuku)))
+            return
         }
         val display = DesktopDisplay(this)
         desktop = display
         val timer = Runnable {
             if (desktop === display) {
-                GearslipLog.w("desktop: the shell didn't answer in time - showing the car UI")
+                GearslipLog.w("desktop: the shell didn't answer in time - showing the fallback warning screen")
                 desktop = null
                 CarKeys.desktopSink = null
                 display.stop()
-                warnDesktopFallback(getString(R.string.car_desktop_fallback_failed))
-                surface?.let { startCarUi(it) }
+                showDesktopFallback(target, getString(R.string.car_desktop_fallback_failed))
             }
         }
         mainHandler.postDelayed(timer, DESKTOP_START_TIMEOUT_MS)
@@ -493,12 +491,10 @@ class GearslipActivity : ComponentActivity(), Projection {
                     desktop = null
                     CarKeys.desktopSink = null
                 }
-                GearslipLog.w("desktop: the launcher didn't come up - showing the car UI")
-                warnDesktopFallback(getString(R.string.car_desktop_fallback_failed))
-                surface?.let { startCarUi(it) }
+                GearslipLog.w("desktop: the launcher didn't come up - showing the fallback warning screen")
+                showDesktopFallback(target, getString(R.string.car_desktop_fallback_failed))
             },
         )
-        return true
     }
 
     /**
@@ -552,12 +548,15 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     /**
-     * Tells the driver on the car screen why desktop mode didn't appear: without it the switch
-     * looks like it did nothing when Shizuku isn't running, enabled or allowed.
+     * Desktop mode's fallback screen: the warning takes the whole car screen on a plain dark
+     * background, with no Gearslip car UI behind it.
      */
-    private fun warnDesktopFallback(text: String) {
-        DesktopModeWarning.show(text)
-        GearslipLog.w("desktop: warning on the car screen: $text")
+    private fun showDesktopFallback(target: Surface, message: String) {
+        GearslipLog.w("desktop: warning on the car screen: $message")
+        val projector = ScreenProjector(this).also { screenProjector = it }
+        projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) {
+            DesktopModeFallbackScreen(message)
+        }
     }
 
     /** Ends the desktop display, if any, freeing the shell's display and its encoder surface. */
@@ -929,7 +928,6 @@ class GearslipActivity : ComponentActivity(), Projection {
         runOnUiThread {
             PhoneMirror.requestStop()
             CarKeys.focusSink = null
-            DesktopModeWarning.clear()
             stopDesktop()
             screenProjector?.stop()
             screenProjector = null
