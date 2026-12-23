@@ -36,6 +36,7 @@ import com.github.trunone.gearslipdesktop.car.DesktopModeWarning
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
+import com.github.trunone.gearslipdesktop.desktop.desktopFallbackWarning
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 import com.github.trunone.gearslipdesktop.stats.UsageStats
 import kotlinx.coroutines.launch
@@ -461,9 +462,10 @@ class GearslipActivity : ComponentActivity(), Projection {
      */
     private fun startDesktop(target: Surface): Boolean {
         ShizukuSetup.refresh()
-        if (ShizukuSetup.state.value != ShizukuSetup.State.READY) {
-            GearslipLog.w("desktop: Shizuku is ${ShizukuSetup.state.value.name.lowercase()} - showing the car UI")
-            warnDesktopFallback(getString(R.string.car_desktop_fallback_shizuku))
+        val shizuku = ShizukuSetup.state.value
+        if (shizuku != ShizukuSetup.State.READY) {
+            GearslipLog.w("desktop: Shizuku is ${shizuku.name.lowercase()} - showing the car UI")
+            warnDesktopFallback(getString(desktopFallbackWarning(shizuku)))
             return false
         }
         val display = DesktopDisplay(this)
@@ -555,6 +557,7 @@ class GearslipActivity : ComponentActivity(), Projection {
      */
     private fun warnDesktopFallback(text: String) {
         DesktopModeWarning.show(text)
+        GearslipLog.w("desktop: warning on the car screen: $text")
     }
 
     /** Ends the desktop display, if any, freeing the shell's display and its encoder surface. */

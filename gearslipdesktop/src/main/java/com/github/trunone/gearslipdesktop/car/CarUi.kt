@@ -298,6 +298,13 @@ fun CarUi() {
                     // nothing on the nav bar is useful mid-type, and the screen is too small to
                     // show both.
                 }
+                if (!safetyWarningSeen) {
+                    // The blocking safety wizard replaces Home and every other overlay, but the
+                    // driver should still see why the chosen desktop mode fell back to this car UI.
+                    Box(Modifier.fillMaxSize()) {
+                        DesktopModeWarningOverlay(Modifier.align(Alignment.TopCenter))
+                    }
+                }
                 // Every other screen, and everything that pops up, in a layer over Home rather
                 // than inside its area: full screen grows this layer over the nav bar's row while
                 // Home, and the map's surface in it, keeps its size.

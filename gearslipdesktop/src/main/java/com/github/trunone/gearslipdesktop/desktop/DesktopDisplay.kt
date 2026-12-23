@@ -34,6 +34,19 @@ fun desktopShizukuWarning(state: ShizukuSetup.State): Int = when (state) {
 }
 
 /**
+ * The car screen's warning when desktop mode fell back to the car UI because Shizuku wasn't
+ * ready: says which state Shizuku is in and what to do on the phone. [ShizukuSetup.State.READY]
+ * maps to the generic failure, for a shell or launcher that didn't come up.
+ */
+@StringRes
+fun desktopFallbackWarning(state: ShizukuSetup.State): Int = when (state) {
+    ShizukuSetup.State.MISSING -> R.string.car_desktop_fallback_missing
+    ShizukuSetup.State.STOPPED -> R.string.car_desktop_fallback_stopped
+    ShizukuSetup.State.NEEDS_PERMISSION -> R.string.car_desktop_fallback_permission
+    ShizukuSetup.State.READY -> R.string.car_desktop_fallback_failed
+}
+
+/**
  * The density the desktop display draws at for a frame the car reported at [carDpi]: the
  * "Car display density" option, scaled by the "Size" option, just as the car UI's own text and
  * controls follow them. Read when the display starts, like the car UI reads them on connect.
