@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import android.content.res.Configuration
@@ -73,6 +74,8 @@ class GearslipActivity : ComponentActivity(), Projection {
     private var screenProjector: ScreenProjector? = null
     /** The streamed launcher display, when desktop mode has taken the car's screen. */
     private var desktop: DesktopDisplay? = null
+    /** Main-thread poll while desktop mode's fallback screen waits for Shizuku to become ready. */
+    private var desktopRetry: Runnable? = null
     private var worker: Thread? = null
 
     /** The encoder's input Surface, kept so the car's picture can be switched to the mirror. */
@@ -430,6 +433,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     /** A Surface has a single producer, so our own display must go before the mirror arrives. */
     private fun showMirror(token: MediaProjection) {
         val target = surface ?: return
+        stopDesktopRetry()
         screenProjector?.stop()
         screenProjector = null
         stopDesktop()
@@ -445,6 +449,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     private fun showCarUi() {
         val target = surface ?: return
         if (screenProjector != null || desktop != null) return
+        stopDesktopRetry()
         if (CarSettings.desktopMode.value) startDesktop(target) else startCarUi(target)
     }
 
@@ -457,25 +462,26 @@ class GearslipActivity : ComponentActivity(), Projection {
     /**
      * Tries the desktop display on the encoder's surface. When Shizuku isn't running and
      * allowed, a shell doesn't answer, or the launcher doesn't come up, the car screen gets the
-     * fallback warning instead — never the car UI.
+     * fallback warning instead — never the car UI. Without Shizuku the fallback keeps checking
+     * and starts desktop mode by itself as soon as Shizuku is ready.
      */
     private fun startDesktop(target: Surface) {
         ShizukuSetup.refresh()
         val shizuku = ShizukuSetup.state.value
         if (shizuku != ShizukuSetup.State.READY) {
-            GearslipLog.w("desktop: Shizuku is ${shizuku.name.lowercase()} - showing the fallback warning screen")
-            showDesktopFallback(target, getString(desktopFallbackWarning(shizuku)))
+            GearslipLog.w("desktop: Shizuku is ${shizuku.name.lowercase()} - waiting for it without reconnecting")
+            showDesktopFallback(target, waitingForShizuku = true)
             return
         }
         val display = DesktopDisplay(this)
         desktop = display
         val timer = Runnable {
             if (desktop === display) {
-                GearslipLog.w("desktop: the shell didn't answer in time - showing the fallback warning screen")
+                GearslipLog.w("desktop: the shell didn't answer in time")
                 desktop = null
                 CarKeys.desktopSink = null
                 display.stop()
-                showDesktopFallback(target, getString(R.string.car_desktop_fallback_failed))
+                desktopLaunchFailed(target)
             }
         }
         mainHandler.postDelayed(timer, DESKTOP_START_TIMEOUT_MS)
@@ -491,10 +497,24 @@ class GearslipActivity : ComponentActivity(), Projection {
                     desktop = null
                     CarKeys.desktopSink = null
                 }
-                GearslipLog.w("desktop: the launcher didn't come up - showing the fallback warning screen")
-                showDesktopFallback(target, getString(R.string.car_desktop_fallback_failed))
+                GearslipLog.w("desktop: the launcher didn't come up")
+                desktopLaunchFailed(target)
             },
         )
+    }
+
+    /** Desktop mode's display didn't come up: wait for Shizuku again if it went away, else say reconnect. */
+    private fun desktopLaunchFailed(target: Surface) {
+        ShizukuSetup.refresh()
+        val shizuku = ShizukuSetup.state.value
+        if (shizuku != ShizukuSetup.State.READY) {
+            GearslipLog.w("desktop: Shizuku is ${shizuku.name.lowercase()} - waiting for it without reconnecting")
+            showDesktopFallback(target, waitingForShizuku = true)
+        } else {
+            val message = getString(R.string.car_desktop_fallback_failed)
+            GearslipLog.w("desktop: warning on the car screen: $message")
+            showDesktopFallback(target, waitingForShizuku = false, message = message)
+        }
     }
 
     /**
@@ -549,18 +569,70 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     /**
      * Desktop mode's fallback screen: the warning takes the whole car screen on a plain dark
-     * background, with no Gearslip car UI behind it.
+     * background, with no Gearslip car UI behind it. Waiting for Shizuku reads Shizuku's live
+     * state so the message changes as the driver installs, starts or allows it; once ready the
+     * poll in [watchShizukuForDesktop] starts desktop mode without reconnecting.
      */
-    private fun showDesktopFallback(target: Surface, message: String) {
-        GearslipLog.w("desktop: warning on the car screen: $message")
+    private fun showDesktopFallback(target: Surface, waitingForShizuku: Boolean, message: String = "") {
+        if (!waitingForShizuku) GearslipLog.w("desktop: warning on the car screen: $message")
         val projector = ScreenProjector(this).also { screenProjector = it }
         projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) {
-            DesktopModeFallbackScreen(message)
+            if (waitingForShizuku) {
+                val shizuku by ShizukuSetup.state.collectAsState()
+                DesktopModeFallbackScreen(
+                    title = stringResource(R.string.desktop_fallback_waiting_title),
+                    message = if (shizuku == ShizukuSetup.State.READY) {
+                        stringResource(R.string.desktop_fallback_starting)
+                    } else {
+                        stringResource(desktopFallbackWarning(shizuku))
+                    },
+                )
+            } else {
+                DesktopModeFallbackScreen(
+                    title = stringResource(R.string.desktop_fallback_title),
+                    message = message,
+                )
+            }
         }
+        if (waitingForShizuku) watchShizukuForDesktop()
+    }
+
+    /** Checks Shizuku once a second while the fallback screen waits; starts desktop once ready. */
+    private fun watchShizukuForDesktop() {
+        if (desktopRetry != null) return
+        val check = object : Runnable {
+            override fun run() {
+                if (desktopRetry !== this) return
+                val target = surface
+                if (target == null || desktop != null || screenProjector == null || !CarSettings.desktopMode.value) {
+                    desktopRetry = null
+                    return
+                }
+                ShizukuSetup.refresh()
+                if (ShizukuSetup.state.value == ShizukuSetup.State.READY) {
+                    desktopRetry = null
+                    // The fallback screen was drawing into the encoder surface; desktop takes it over.
+                    screenProjector?.stop()
+                    screenProjector = null
+                    GearslipLog.i("desktop: Shizuku is ready - starting desktop mode without reconnecting")
+                    startDesktop(target)
+                    return
+                }
+                mainHandler.postDelayed(this, 1000)
+            }
+        }
+        desktopRetry = check
+        mainHandler.postDelayed(check, 1000)
+    }
+
+    private fun stopDesktopRetry() {
+        desktopRetry?.let(mainHandler::removeCallbacks)
+        desktopRetry = null
     }
 
     /** Ends the desktop display, if any, freeing the shell's display and its encoder surface. */
     private fun stopDesktop() {
+        stopDesktopRetry()
         CarKeys.desktopSink = null
         val display = desktop ?: return
         desktop = null

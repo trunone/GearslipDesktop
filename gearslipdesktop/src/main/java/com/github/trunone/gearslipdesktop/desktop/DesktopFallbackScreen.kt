@@ -23,10 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.github.trunone.gearslipdesktop.R
 
 /**
  * What desktop mode shows on the car screen when it can't start (Shizuku missing, stopped or not
@@ -34,7 +32,7 @@ import com.github.trunone.gearslipdesktop.R
  * car UI, so choosing desktop mode really replaces the car UI.
  */
 @Composable
-internal fun DesktopModeFallbackScreen(message: String) {
+internal fun DesktopModeFallbackScreen(title: String, message: String) {
     val scheme = darkColorScheme()
     MaterialTheme(colorScheme = scheme) {
         Surface(Modifier.fillMaxSize(), color = Color.Black) {
@@ -50,7 +48,7 @@ internal fun DesktopModeFallbackScreen(message: String) {
                             Icon(Icons.Filled.Warning, contentDescription = null, modifier = Modifier.size(32.dp))
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                stringResource(R.string.desktop_fallback_title),
+                                title,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                             )
