@@ -19,6 +19,9 @@ interface IShellService {
     // Starts [component] (package/activity) on the display. Returns am's exit code.
     int launch(String component, int displayId) = 3;
 
+    // Starts [component] on the display and clears any activities above it in its task.
+    int launchClearTop(String component, int displayId) = 18;
+
     // Starts the phone's default home screen (the system's chosen launcher) on the display. Returns am's exit code.
     int launchHome(int displayId) = 14;
 

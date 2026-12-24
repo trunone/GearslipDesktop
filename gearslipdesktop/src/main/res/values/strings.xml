@@ -25,6 +25,8 @@
     <string name="guide_default_title">Choose GearslipDesktop.</string>
     <string name="guide_default_body">If your phone asks which app to open when you plug into the car, pick GearslipDesktop and tap Always.</string>
     <string name="guide_audio_title">Car audio.</string>
+    <string name="guide_audio_desktop_title">Sound through Shizuku.</string>
+    <string name="guide_audio_desktop_body">Desktop mode sends media and navigation sound through Shizuku. Calls still go over Bluetooth.</string>
     <string name="guide_audio_body">Pick how music reaches the car. Calls go over Bluetooth either way.</string>
     <string name="guide_voice_title">Voice.</string>
     <string name="guide_voice_body">Ask for directions, music, or a call by voice. Your phone turns speech into text by itself, and nothing you say leaves it. It needs %1$d MB, downloaded once. Use Wi-Fi if you can.</string>
@@ -319,6 +321,7 @@
     <string name="car_audio_usb_sub">Clearer sound with no delay, but map apps\' spoken directions play on the phone, not in the car. Each drive, Android asks you to share your screen, which lets GearslipDesktop send the sound</string>
     <string name="car_audio_usb_footer">Run the command in Help once, and Android stops asking.</string>
     <string name="car_audio_bt_footer">Calls go over Bluetooth either way.</string>
+    <string name="car_audio_desktop_footer">Desktop mode always sends media and navigation sound through Shizuku.</string>
 
     <!-- Car screen size -->
     <string name="screen_car_size">Car screen size</string>
@@ -1373,6 +1376,18 @@
     <string name="desktop_start_current_launcher">Launcher: %1$s</string>
     <string name="desktop_start_current_app">App: %1$s</string>
     <string name="desktop_start_current_missing">Unavailable app</string>
+    <string name="desktop_start_current_apps">Apps: %1$s + %2$s</string>
+    <string name="desktop_start_current_apps_none">Apps mode (no app chosen)</string>
+    <string name="desktop_apps_mode">Apps mode</string>
+    <string name="desktop_apps_mode_sub">Launch apps on the car screen instead of a launcher. Applies on the next connection.</string>
+    <string name="desktop_apps_single">One app (full screen)</string>
+    <string name="desktop_apps_single_sub">One app fills the car screen.</string>
+    <string name="desktop_apps_split">Two apps (split screen)</string>
+    <string name="desktop_apps_split_sub">Two apps side by side, each on its own virtual display.</string>
+    <string name="desktop_apps_primary">App</string>
+    <string name="desktop_apps_secondary">Second app</string>
+    <string name="desktop_apps_choose">Choose an app</string>
+    <string name="desktop_apps_unchosen">No app chosen</string>
     <string name="desktop_start_current_short">Current: %1$s</string>
     <string name="desktop_start_none">None</string>
     <string name="desktop_start_none_sub">Don\'t launch anything; the system may still show the default launcher.</string>

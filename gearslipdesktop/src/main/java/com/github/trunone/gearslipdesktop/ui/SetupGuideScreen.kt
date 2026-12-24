@@ -173,7 +173,7 @@ private fun usageNotesPage(context: Context) = GuidePage(
     },
 )
 
-private fun pages(context: Context, onRequestCallScreening: () -> Unit): List<GuidePage> = buildList {
+private fun pages(context: Context, onRequestCallScreening: () -> Unit, desktop: Boolean = false): List<GuidePage> = buildList {
     // --- Safety: always first, and never skipped by an already-granted check ---------
     add(
         GuidePage(
@@ -296,10 +296,11 @@ private fun pages(context: Context, onRequestCallScreening: () -> Unit): List<Gu
     )
 
     // --- Car audio: always asked, and it decides whether the adb pages below show ---------
+    // Desktop mode fixes sound to Shizuku, so no route choice is offered there.
     add(
         GuidePage(
-            title = context.getString(R.string.guide_audio_title),
-            explanation = context.getString(R.string.guide_audio_body),
+            title = context.getString(if (desktop) R.string.guide_audio_desktop_title else R.string.guide_audio_title),
+            explanation = context.getString(if (desktop) R.string.guide_audio_desktop_body else R.string.guide_audio_body),
             icon = glyph(Icons.Filled.PlayArrow),
             content = { AudioChoice() },
         ),
@@ -404,8 +405,21 @@ internal fun VoiceDownloadStatus() {
 
 @Composable
 internal fun AudioChoice() {
+    val desktop by CarSettings.desktopMode.collectAsState()
     val usb by CarSettings.pipeAudio.collectAsState()
     val shizukuAudio by CarSettings.shizukuAudio.collectAsState()
+    if (desktop) {
+        LaunchedEffect(Unit) { com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.refresh() }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AudioCard(
+                stringResource(R.string.audio_shizuku), null,
+                stringResource(R.string.audio_shizuku_sub),
+                selected = true,
+            ) {}
+            ShizukuGrantButton(required = true)
+        }
+        return
+    }
     val route = CarSettings.audioRoute(usb, shizukuAudio)
     LaunchedEffect(Unit) { if (!CarSettings.pipeAudioChosen) CarSettings.setPipeAudio(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -466,11 +480,15 @@ internal fun AudioCard(title: String, tag: String?, body: String, selected: Bool
 @Composable
 fun SetupGuideScreen(onRequestCallScreening: () -> Unit, onDone: () -> Unit, onlyUsageNotes: Boolean = false) {
     val context = LocalContext.current
-    val allPages = remember { if (onlyUsageNotes) listOf(usageNotesPage(context)) else pages(context, onRequestCallScreening) }
+    val desktop by CarSettings.desktopMode.collectAsState()
+    val allPages = remember(desktop) {
+        if (onlyUsageNotes) listOf(usageNotesPage(context)) else pages(context, onRequestCallScreening, desktop)
+    }
     // The USB-only pages all come after the car audio page, so dropping them never moves the
-    // page the driver is on.
+    // page the driver is on. Desktop mode uses Shizuku for sound, so those adb steps don't apply.
     val usbAudio by CarSettings.pipeAudio.collectAsState()
-    val pages = remember(usbAudio) { allPages.filter { usbAudio || !it.usbOnly } }
+    val keepUsbPages = !desktop && usbAudio
+    val pages = remember(keepUsbPages, allPages) { allPages.filter { keepUsbPages || !it.usbOnly } }
     var index by remember { mutableIntStateOf(0) }
 
     // Only ours to handle once there is a previous page to return to; at the first page, the

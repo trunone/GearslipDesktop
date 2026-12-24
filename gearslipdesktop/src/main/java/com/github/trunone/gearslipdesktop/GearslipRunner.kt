@@ -919,7 +919,7 @@ class GearslipRunner(
         BluetoothAudioCheck.onCarFound()
         com.github.trunone.gearslipdesktop.car.CarEnvironment.appContext?.let { com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.recheckOnConnect(it) }
         if (CarSettings.pipesNow) {
-            if (!CarSettings.pipeAudio.value) log.i("this car turns Bluetooth music off, so music goes through GearslipDesktop")
+            if (!CarSettings.desktopMode.value && !CarSettings.pipeAudio.value) log.i("this car turns Bluetooth music off, so music goes through GearslipDesktop")
             openChannel(media.serviceId)
             // Asked for here, on every connection. The car screen's own ask runs once per screen,
             // and a screen kept from the drive before never asked again: a reconnect played

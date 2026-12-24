@@ -64,6 +64,9 @@ enum class NavBarMode { SHOW, HIDE_NAVIGATING, HIDE }
 /** What desktop mode starts on the car display when it connects. */
 enum class DesktopStart { NONE, SYSTEM_DEFAULT, APP }
 
+/** How Apps mode lays out chosen apps: one full screen, or two side by side. */
+enum class DesktopAppsLayout { SINGLE, SPLIT }
+
 /**
  * Settings changed from the car screen itself. Held as flows so the car UI reacts the moment a
  * button is tapped, and persisted through [AppSettings] so they survive the next connection.
@@ -94,6 +97,10 @@ private const val KEY_LOCATION_WARNING = "car_location_warning"
     private const val KEY_DESKTOP_MODE = "car_desktop_mode"
     private const val KEY_DESKTOP_START = "car_desktop_start"
     private const val KEY_DESKTOP_START_APP = "car_desktop_start_app"
+    private const val KEY_DESKTOP_APPS_MODE = "car_desktop_apps_mode"
+    private const val KEY_DESKTOP_APPS_LAYOUT = "car_desktop_apps_layout"
+    private const val KEY_DESKTOP_APPS_PRIMARY = "car_desktop_apps_primary"
+    private const val KEY_DESKTOP_APPS_SECONDARY = "car_desktop_apps_secondary"
 private const val KEY_APP_COLORS = "car_app_colors"
     private const val KEY_DEFAULT_HIDDEN = "car_default_hidden"
     private const val KEY_THEME = "car_app_theme"
@@ -159,6 +166,10 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     private val desktopModeFlow = MutableStateFlow(true)
     private val desktopStartFlow = MutableStateFlow(DesktopStart.SYSTEM_DEFAULT)
     private val desktopStartAppFlow = MutableStateFlow<String?>(null)
+    private val desktopAppsModeFlow = MutableStateFlow(false)
+    private val desktopAppsLayoutFlow = MutableStateFlow(DesktopAppsLayout.SINGLE)
+    private val desktopAppsPrimaryFlow = MutableStateFlow<String?>(null)
+    private val desktopAppsSecondaryFlow = MutableStateFlow<String?>(null)
     private val appColorsFlow = MutableStateFlow(true)
     private val themeFlow = MutableStateFlow(AppTheme.PHONE)
     val appTheme: StateFlow<AppTheme> = themeFlow
@@ -321,6 +332,17 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         setPipeAudio(route != AudioRoute.BLUETOOTH)
     }
 
+    /** Desktop mode always routes media and navigation audio through Shizuku. */
+    fun audioRouteFor(desktop: Boolean, pipe: Boolean, shizuku: Boolean) =
+        if (desktop) AudioRoute.SHIZUKU else audioRoute(pipe, shizuku)
+
+    /** The route in effect right now, including desktop mode's fixed Shizuku route. */
+    fun currentAudioRoute(): AudioRoute =
+        audioRouteFor(desktopModeFlow.value, pipeAudioFlow.value, shizukuAudioFlow.value)
+
+    /** Whether Shizuku records the phone's media and navigation output right now. */
+    fun audioThroughShizuku(): Boolean = desktopModeFlow.value || shizukuAudioFlow.value
+
     /** The hashed key of the car connected now, for its remembered sound choice. Null with none, or no address. */
     private var currentCar: String? = null
 
@@ -424,6 +446,18 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     /** Flattened ComponentName chosen when [desktopStart] is [DesktopStart.APP]. */
     val desktopStartApp: StateFlow<String?> = desktopStartAppFlow
 
+    /** When [desktopStart] is [DesktopStart.NONE], launch chosen apps on the desktop display. */
+    val desktopAppsMode: StateFlow<Boolean> = desktopAppsModeFlow
+
+    /** One app full screen, or two apps side by side on two virtual displays. */
+    val desktopAppsLayout: StateFlow<DesktopAppsLayout> = desktopAppsLayoutFlow
+
+    /** Flattened ComponentName of the first app launched in Apps mode. */
+    val desktopAppsPrimary: StateFlow<String?> = desktopAppsPrimaryFlow
+
+    /** Flattened ComponentName of the second app launched when [desktopAppsLayout] is split. */
+    val desktopAppsSecondary: StateFlow<String?> = desktopAppsSecondaryFlow
+
     /** Nav bar buttons, the Apps page and app screens wear the colour each app's icon is drawn on. */
     val appColors: StateFlow<Boolean> = appColorsFlow
 
@@ -483,22 +517,25 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
      */
     val thisCarPipes: StateFlow<Boolean> = thisCarPipesFlow
 
-    /** Whether music goes through Gearslip in this car: the driver's choice, or what the car needs. */
-    val pipesNow: Boolean get() = pipeAudioFlow.value || thisCarPipesFlow.value
+    /** Whether music goes through Gearslip in this car: the driver's choice, what the car needs, or desktop mode. */
+    val pipesNow: Boolean get() = desktopModeFlow.value || pipeAudioFlow.value || thisCarPipesFlow.value
 
     /** A car connected: whether it's one that needs music through Gearslip. Null for none known. */
     fun carConnected(carAddress: String?) {
         thisCarPipesFlow.value = carAddress != null && carKey(carAddress) in audioCars()
         currentCar = carAddress?.let(::carKey)
         // A car with its own sound choice gets it back; any other keeps the current one.
-        currentCar?.let { carRoutes()[it] }
-            ?.let { saved -> runCatching { AudioRoute.valueOf(saved) }.getOrNull() }
-            ?.let { route ->
-                if (route != audioRoute(pipeAudioFlow.value, shizukuAudioFlow.value)) {
-                    GearslipLog.i("audio: this car's own choice, ${route.name.lowercase()}")
-                    applyRoute(route)
+        // Desktop mode ignores per-car choices and keeps the driver's Car UI choice untouched.
+        if (!desktopModeFlow.value) {
+            currentCar?.let { carRoutes()[it] }
+                ?.let { saved -> runCatching { AudioRoute.valueOf(saved) }.getOrNull() }
+                ?.let { route ->
+                    if (route != audioRoute(pipeAudioFlow.value, shizukuAudioFlow.value)) {
+                        GearslipLog.i("audio: this car's own choice, ${route.name.lowercase()}")
+                        applyRoute(route)
+                    }
                 }
-            }
+        }
     }
 
     fun carDisconnected() {
@@ -626,6 +663,12 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
             DesktopStart.valueOf(AppSettings.getString(app, KEY_DESKTOP_START, DesktopStart.SYSTEM_DEFAULT.name))
         }.getOrDefault(DesktopStart.SYSTEM_DEFAULT)
         desktopStartAppFlow.value = AppSettings.getString(app, KEY_DESKTOP_START_APP, "").ifEmpty { null }
+        desktopAppsModeFlow.value = AppSettings.getString(app, KEY_DESKTOP_APPS_MODE, "false") == "true"
+        desktopAppsLayoutFlow.value = runCatching {
+            DesktopAppsLayout.valueOf(AppSettings.getString(app, KEY_DESKTOP_APPS_LAYOUT, DesktopAppsLayout.SINGLE.name))
+        }.getOrDefault(DesktopAppsLayout.SINGLE)
+        desktopAppsPrimaryFlow.value = AppSettings.getString(app, KEY_DESKTOP_APPS_PRIMARY, "").ifEmpty { null }
+        desktopAppsSecondaryFlow.value = AppSettings.getString(app, KEY_DESKTOP_APPS_SECONDARY, "").ifEmpty { null }
         appColorsFlow.value = AppSettings.getString(app, KEY_APP_COLORS, "true") == "true"
         pipeAudioFlow.value = AppSettings.getString(app, KEY_PIPE_AUDIO, "true") == "true"
         // Until the driver sets it, on for USB audio and off for Bluetooth, where the map app's
@@ -757,6 +800,7 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     fun setDesktopMode(on: Boolean) {
         desktopModeFlow.value = on
         AppSettings.putString(app, KEY_DESKTOP_MODE, on.toString())
+        com.github.trunone.gearslipdesktop.audio.CarAudio.onDesktopModeChanged()
     }
 
     /**
@@ -770,6 +814,28 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         desktopStartAppFlow.value = chosen
         AppSettings.putString(app, KEY_DESKTOP_START, mode.name)
         AppSettings.putString(app, KEY_DESKTOP_START_APP, chosen.orEmpty())
+    }
+
+    fun setDesktopAppsMode(on: Boolean) {
+        desktopAppsModeFlow.value = on
+        AppSettings.putString(app, KEY_DESKTOP_APPS_MODE, on.toString())
+    }
+
+    fun setDesktopAppsLayout(layout: DesktopAppsLayout) {
+        desktopAppsLayoutFlow.value = layout
+        AppSettings.putString(app, KEY_DESKTOP_APPS_LAYOUT, layout.name)
+    }
+
+    fun setDesktopAppsPrimary(component: String?) {
+        val chosen = component?.takeIf { it.isNotBlank() }
+        desktopAppsPrimaryFlow.value = chosen
+        AppSettings.putString(app, KEY_DESKTOP_APPS_PRIMARY, chosen.orEmpty())
+    }
+
+    fun setDesktopAppsSecondary(component: String?) {
+        val chosen = component?.takeIf { it.isNotBlank() }
+        desktopAppsSecondaryFlow.value = chosen
+        AppSettings.putString(app, KEY_DESKTOP_APPS_SECONDARY, chosen.orEmpty())
     }
 
     fun setPlayerLeft(on: Boolean) {
@@ -794,10 +860,19 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
             AppSettings.putString(app, KEY_AUDIO_CARS, "")
             thisCarPipesFlow.value = false
         }
-        if (pipeAudioFlow.value == on) return
-        pipeAudioFlow.value = on
-        if (AppSettings.getString(app, KEY_SPEAK_DIRECTIONS, "") == "") speakDirectionsFlow.value = on
-        if (on) CarAudio.request() else CarAudio.release()
+        // Desktop mode keeps Shizuku audio regardless of this saved Car UI preference.
+        if (!desktopModeFlow.value) {
+            if (pipeAudioFlow.value == on) return
+            pipeAudioFlow.value = on
+            if (AppSettings.getString(app, KEY_SPEAK_DIRECTIONS, "") == "") speakDirectionsFlow.value = on
+            if (on) CarAudio.request() else CarAudio.release()
+        } else {
+            if (pipeAudioFlow.value != on) {
+                pipeAudioFlow.value = on
+                if (AppSettings.getString(app, KEY_SPEAK_DIRECTIONS, "") == "") speakDirectionsFlow.value = on
+            }
+            if (on) CarAudio.request()
+        }
     }
 
     fun setTurnGlow(on: Boolean) {

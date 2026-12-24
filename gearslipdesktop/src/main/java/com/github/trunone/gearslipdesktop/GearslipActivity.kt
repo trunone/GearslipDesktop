@@ -31,7 +31,6 @@ import com.github.trunone.gearslipdesktop.mirror.TouchRelayService
 import com.github.trunone.gearslipdesktop.car.CarEnvironment
 import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarSettings
-import com.github.trunone.gearslipdesktop.car.DesktopStart
 import com.github.trunone.gearslipdesktop.car.CarUi
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
@@ -61,7 +60,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         /** Cable first: how long a car seen over Bluetooth waits for a cable before going wireless. */
         const val CABLE_GRACE_MS = 6_000L
         /** How long the desktop display has to answer before the car UI is shown instead. */
-        const val DESKTOP_START_TIMEOUT_MS = 10_000L
+        const val DESKTOP_START_TIMEOUT_MS = 20_000L
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -116,7 +115,10 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     private val audioConsent = registerForActivityResult(StartActivityForResult()) { result ->
         val data = result.data
-        if (result.resultCode == RESULT_OK && data != null) {
+        if (CarSettings.desktopMode.value) {
+            // Desktop mode is Shizuku-only; a stale playback-capture consent must not start capture.
+            CarAudio.onDesktopModeChanged()
+        } else if (result.resultCode == RESULT_OK && data != null) {
             AudioCaptureService.start(this, result.resultCode, data)
         } else {
             GearslipLog.w("audio: capture consent declined")
@@ -489,7 +491,10 @@ class GearslipActivity : ComponentActivity(), Projection {
             target, frameWidth, frameHeight, desktopDisplayDensity(frameDensity),
             onReady = {
                 mainHandler.removeCallbacks(timer)
-                if (desktop === display) CarKeys.desktopSink = desktopKeySink
+                if (desktop === display) {
+                    CarKeys.desktopSink = desktopKeySink
+                    CarAudio.onShizukuReady()
+                }
             },
             onFailed = {
                 mainHandler.removeCallbacks(timer)
@@ -500,6 +505,7 @@ class GearslipActivity : ComponentActivity(), Projection {
                 GearslipLog.w("desktop: the launcher didn't come up")
                 desktopLaunchFailed(target)
             },
+            frameRate = frameRate,
         )
     }
 
@@ -537,8 +543,8 @@ class GearslipActivity : ComponentActivity(), Projection {
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_TAB, CarKeys.KEYCODE_SHIFT_TAB -> display.key(keyCode, down)
             KeyEvent.KEYCODE_HOME -> {
-                // With a chosen start app, Home returns to it instead of the system default launcher.
-                if (CarSettings.desktopStart.value == DesktopStart.APP) {
+                // With a chosen start app (or Apps mode), Home returns to it on the active display.
+                if (display.returnsHomeToApp) {
                     if (down) {
                         GearslipLog.i("desktop keys: returning to the start app")
                         display.openStartApp()

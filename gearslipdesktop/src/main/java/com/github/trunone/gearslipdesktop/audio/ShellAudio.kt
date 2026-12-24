@@ -28,9 +28,9 @@ internal object ShellAudio {
     @Volatile private var reading = false
     @Volatile private var acquired = false
 
-    /** The driver wants it and Shizuku can do it now. */
+    /** The driver wants it (or desktop mode requires it) and Shizuku can do it now. */
     fun available(context: Context): Boolean {
-        if (!CarSettings.shizukuAudio.value) return false
+        if (!CarSettings.audioThroughShizuku()) return false
         ShizukuSetup.init(context)
         ShizukuSetup.refresh()
         return ShizukuSetup.state.value == ShizukuSetup.State.READY

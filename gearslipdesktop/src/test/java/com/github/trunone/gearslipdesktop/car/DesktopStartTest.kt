@@ -48,4 +48,26 @@ class DesktopStartTest {
         assertEquals(DesktopStart.SYSTEM_DEFAULT, CarSettings.desktopStart.value)
         assertNull(CarSettings.desktopStartApp.value)
     }
+
+    @Test
+    fun appsModeSettingsSurviveReinit() {
+        CarSettings.init(context)
+        assertEquals(false, CarSettings.desktopAppsMode.value)
+        assertEquals(DesktopAppsLayout.SINGLE, CarSettings.desktopAppsLayout.value)
+        assertNull(CarSettings.desktopAppsPrimary.value)
+        assertNull(CarSettings.desktopAppsSecondary.value)
+
+        CarSettings.setDesktopStart(DesktopStart.NONE)
+        CarSettings.setDesktopAppsMode(true)
+        CarSettings.setDesktopAppsLayout(DesktopAppsLayout.SPLIT)
+        CarSettings.setDesktopAppsPrimary("com.example.map/.Main")
+        CarSettings.setDesktopAppsSecondary("com.example.music/.Main")
+
+        CarSettings.init(context)
+        assertEquals(DesktopStart.NONE, CarSettings.desktopStart.value)
+        assertEquals(true, CarSettings.desktopAppsMode.value)
+        assertEquals(DesktopAppsLayout.SPLIT, CarSettings.desktopAppsLayout.value)
+        assertEquals("com.example.map/.Main", CarSettings.desktopAppsPrimary.value)
+        assertEquals("com.example.music/.Main", CarSettings.desktopAppsSecondary.value)
+    }
 }

@@ -1,6 +1,7 @@
 package com.github.trunone.gearslipdesktop.audio
 
 import com.github.trunone.gearslipdesktop.GearslipLog
+import com.github.trunone.gearslipdesktop.car.CarSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,13 +119,55 @@ object CarAudio {
 
     private fun ask() {
         _capture.value = Capture.ASKING
-        // Shizuku, when the driver chose it, records without a dialog.
+        // Shizuku, when the driver chose it or desktop mode requires it, records without a dialog.
         val context = appContext
         if (context != null && ShellAudio.available(context)) {
-            ShellAudio.start(context, onFailed = ::askForConsent)
+            ShellAudio.start(context, onFailed = ::onShizukuAudioFailed)
+            return
+        }
+        if (CarSettings.desktopMode.value) {
+            // Desktop mode is Shizuku-only: never fall back to playback capture or Bluetooth.
+            GearslipLog.i("audio: desktop mode waits for Shizuku to record the phone's sound")
             return
         }
         askForConsent()
+    }
+
+    /** ShellAudio couldn't start. Desktop mode stays on Shizuku only; other modes ask for consent. */
+    private fun onShizukuAudioFailed() {
+        if (CarSettings.desktopMode.value) {
+            GearslipLog.w("audio: Shizuku couldn't record the phone's sound - desktop mode stays on Shizuku audio only")
+            if (_capture.value == Capture.ASKING) _capture.value = Capture.OFF
+            return
+        }
+        askForConsent()
+    }
+
+    /**
+     * Shizuku became ready while desktop mode is on. If the car's sound sink is open and the
+     * capture was waiting for Shizuku, start it now without reconnecting or asking consent.
+     */
+    fun onShizukuReady() {
+        if (!CarSettings.desktopMode.value) return
+        wanted = true
+        val context = appContext ?: return
+        if (link == null) {
+            openSink?.invoke()
+            return
+        }
+        if (_capture.value == Capture.ON) return
+        if (!ShellAudio.available(context)) return
+        _capture.value = Capture.ASKING
+        ShellAudio.start(context, onFailed = ::onShizukuAudioFailed)
+    }
+
+    /** Desktop mode switches the sound policy: drop the old route and request the new one. */
+    fun onDesktopModeChanged() {
+        if (appContext == null) return
+        main.post {
+            release()
+            if (CarSettings.desktopMode.value || CarSettings.pipeAudio.value) request()
+        }
     }
 
     private fun askForConsent() {

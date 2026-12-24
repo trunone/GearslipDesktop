@@ -429,6 +429,7 @@ private fun AudioPage(c: IntroColors, tick: Int, usbAudio: Boolean, desktop: Boo
     val projectMedia = remember(tick) { hasProjectMediaOp(context) }
     val readable = remember(tick) { allowed(context, Manifest.permission.WRITE_SECURE_SETTINGS) }
     val shizukuRoute = CarSettings.shizukuAudio.collectAsState().value
+    val shizukuState by com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.state.collectAsState()
     val done = stringResource(R.string.setup_done)
 
     // Voice commands are Gearslip's car UI; desktop mode uses the phone's own assistant apps.
@@ -442,15 +443,21 @@ private fun AudioPage(c: IntroColors, tick: Int, usbAudio: Boolean, desktop: Boo
     }
     GroupLabel(c, stringResource(R.string.setup_group_sound), first = desktop)
     Step(
-        c, done = CarSettings.pipeAudioChosen, current = false,
-        title = stringResource(R.string.guide_audio_title).removeSuffix("."),
+        c,
+        done = if (desktop) {
+            shizukuState == com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.State.READY
+        } else {
+            CarSettings.pipeAudioChosen
+        },
+        current = false,
+        title = stringResource(if (desktop) R.string.guide_audio_desktop_title else R.string.guide_audio_title).removeSuffix("."),
         doneLine = null,
-        body = stringResource(R.string.guide_audio_body),
+        body = stringResource(if (desktop) R.string.guide_audio_desktop_body else R.string.guide_audio_body),
         wide = { AudioChoice() },
     )
     // Through Gearslip without Shizuku: two grants over adb. With Shizuku, its button under the
-    // choice above does both, so they'd only repeat it.
-    if (usbAudio && !shizukuRoute) {
+    // choice above does both, so they'd only repeat it. Desktop mode is Shizuku-only.
+    if (!desktop && usbAudio && !shizukuRoute) {
         Step(
             c, projectMedia, false, stringResource(R.string.guide_audio_prompt_title).removeSuffix("."), done,
             stringResource(R.string.guide_audio_prompt_body),

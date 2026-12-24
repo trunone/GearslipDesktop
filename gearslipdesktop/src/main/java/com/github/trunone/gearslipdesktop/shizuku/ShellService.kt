@@ -72,6 +72,10 @@ class ShellService() : IShellService.Stub() {
     override fun launch(component: String, displayId: Int): Int =
         exec("am start --display $displayId -f 0x10000000 -n ${quote(component)}").first
 
+    /** Home on a chosen start app: clear anything opened above it in the app's task. */
+    override fun launchClearTop(component: String, displayId: Int): Int =
+        exec("am start --display $displayId -f 0x14000000 -n ${quote(component)}").first
+
     /**
      * A display the system treats like a real second screen, decorations and all, so the phone's
      * default launcher can run on it. Flags follow scrcpy's virtual display with system

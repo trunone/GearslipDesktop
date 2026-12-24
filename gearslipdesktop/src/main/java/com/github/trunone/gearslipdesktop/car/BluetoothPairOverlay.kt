@@ -38,7 +38,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun BluetoothPairOverlay() {
     val prompt by CarBluetooth.prompt.collectAsState()
-    val bluetoothAudio = !CarSettings.pipeAudio.collectAsState().value && !CarSettings.thisCarPipes.collectAsState().value
+    val desktop by CarSettings.desktopMode.collectAsState()
+    val pipeAudio by CarSettings.pipeAudio.collectAsState()
+    val thisCarPipes by CarSettings.thisCarPipes.collectAsState()
+    val bluetoothAudio = !(desktop || pipeAudio || thisCarPipes)
     when (prompt) {
         CarBluetooth.Prompt.NONE -> {
             val missing by BluetoothAudioCheck.missing.collectAsState()

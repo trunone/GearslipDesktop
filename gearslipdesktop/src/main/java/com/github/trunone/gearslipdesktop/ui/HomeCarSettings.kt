@@ -307,7 +307,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
         CarGroup.SOUND -> buildList {
             add(
                 str(
-                    when (CarSettings.audioRoute(pipeAudio, shizukuAudio)) {
+                    when (CarSettings.audioRouteFor(desktopMode, pipeAudio, shizukuAudio)) {
                         CarSettings.AudioRoute.BLUETOOTH -> R.string.summary_bluetooth_audio
                         CarSettings.AudioRoute.GEARSLIP -> R.string.summary_usb_audio
                         CarSettings.AudioRoute.SHIZUKU -> R.string.summary_shizuku_audio
@@ -968,11 +968,27 @@ private fun WebPageRow() {
  */
 @Composable
 internal fun CarAudioSection() {
+    val desktop by CarSettings.desktopMode.collectAsState()
     val pipe by CarSettings.pipeAudio.collectAsState()
     val shizukuAudio by CarSettings.shizukuAudio.collectAsState()
     val shizuku by com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.state.collectAsState()
-    val route = CarSettings.audioRoute(pipe, shizukuAudio)
     LaunchedEffect(Unit) { com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.refresh() }
+    if (desktop) {
+        // Desktop mode has one sound path: Shizuku records the phone's whole output.
+        SettingsSection(
+            stringResource(R.string.car_audio),
+            footer = stringResource(R.string.car_audio_desktop_footer),
+        ) {
+            SettingsRow(
+                stringResource(R.string.audio_shizuku),
+                subtitle = stringResource(R.string.audio_shizuku_sub),
+                trailing = { androidx.compose.material3.RadioButton(selected = true, onClick = null) },
+            )
+            ShizukuGrantButton(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), required = true)
+        }
+        return
+    }
+    val route = CarSettings.audioRoute(pipe, shizukuAudio)
     SettingsSection(
         stringResource(R.string.car_audio),
         footer = stringResource(

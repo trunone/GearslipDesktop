@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
@@ -23,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.car.CarSettings
+import com.github.trunone.gearslipdesktop.car.DesktopAppsLayout
 import com.github.trunone.gearslipdesktop.car.DesktopStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,17 +50,32 @@ import kotlinx.coroutines.withContext
 /**
  * Desktop mode's "Start launcher" setting: what opens on the car display when the session starts.
  * None starts nothing (the system may still show its default launcher), System default starts the
- * phone's home screen, and the two lists pick a specific installed launcher or any installed app.
+ * phone's home screen, and Launcher apps picks a specific installed launcher. When None is chosen,
+ * Apps mode can launch one app full screen or two apps side by side on two virtual displays.
  */
 @Composable
 internal fun DesktopStartRow() {
     val context = LocalContext.current
     val mode by CarSettings.desktopStart.collectAsState()
     val component by CarSettings.desktopStartApp.collectAsState()
+    val appsMode by CarSettings.desktopAppsMode.collectAsState()
+    val layout by CarSettings.desktopAppsLayout.collectAsState()
+    val primary by CarSettings.desktopAppsPrimary.collectAsState()
+    val secondary by CarSettings.desktopAppsSecondary.collectAsState()
     var open by remember { mutableStateOf(false) }
     val chosen = remember(component) { component?.let { describeComponent(context, it) } }
+    val primaryInfo = remember(primary) { primary?.let { describeComponent(context, it) } }
+    val secondaryInfo = remember(secondary) { secondary?.let { describeComponent(context, it) } }
     val current = when (mode) {
-        DesktopStart.NONE -> stringResource(R.string.desktop_start_current_none)
+        DesktopStart.NONE -> if (!appsMode) {
+            stringResource(R.string.desktop_start_current_none)
+        } else if (primaryInfo == null) {
+            stringResource(R.string.desktop_start_current_apps_none)
+        } else if (layout == DesktopAppsLayout.SPLIT && secondaryInfo != null) {
+            stringResource(R.string.desktop_start_current_apps, primaryInfo.label, secondaryInfo.label)
+        } else {
+            stringResource(R.string.desktop_start_current_app, primaryInfo.label)
+        }
         DesktopStart.SYSTEM_DEFAULT -> stringResource(R.string.desktop_start_current_system)
         DesktopStart.APP -> when {
             chosen == null -> stringResource(R.string.desktop_start_current_missing)
@@ -64,7 +83,7 @@ internal fun DesktopStartRow() {
             else -> stringResource(R.string.desktop_start_current_app, chosen.label)
         }
     }
-    if (open) DesktopStartDialog(mode, component, onDismiss = { open = false })
+    if (open) DesktopStartDialog(onDismiss = { open = false })
     SettingsRow(
         stringResource(R.string.desktop_start_title),
         Modifier.clickable { open = true },
@@ -89,17 +108,25 @@ private fun describeComponent(context: Context, component: String): ChosenInfo? 
     return ChosenInfo(label, isLauncher)
 }
 
-private enum class StartPage { ROOT, LAUNCHERS, APPS }
+private enum class StartPage { ROOT, LAUNCHERS, APPS_PRIMARY, APPS_SECONDARY }
 
 private data class StartApp(val label: String, val detail: String, val component: String)
 
 @Composable
-private fun DesktopStartDialog(mode: DesktopStart, component: String?, onDismiss: () -> Unit) {
+private fun DesktopStartDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val mode by CarSettings.desktopStart.collectAsState()
+    val component by CarSettings.desktopStartApp.collectAsState()
+    val appsMode by CarSettings.desktopAppsMode.collectAsState()
+    val layout by CarSettings.desktopAppsLayout.collectAsState()
+    val primary by CarSettings.desktopAppsPrimary.collectAsState()
+    val secondary by CarSettings.desktopAppsSecondary.collectAsState()
     var page by remember { mutableStateOf(StartPage.ROOT) }
     var apps by remember { mutableStateOf<List<StartApp>?>(null) }
     var query by remember { mutableStateOf("") }
     val chosen = remember(component) { component?.let { describeComponent(context, it) } }
+    val primaryInfo = remember(primary) { primary?.let { describeComponent(context, it) } }
+    val secondaryInfo = remember(secondary) { secondary?.let { describeComponent(context, it) } }
 
     LaunchedEffect(page) {
         if (page == StartPage.ROOT) return@LaunchedEffect
@@ -117,20 +144,69 @@ private fun DesktopStartDialog(mode: DesktopStart, component: String?, onDismiss
                 when (page) {
                     StartPage.ROOT -> stringResource(R.string.desktop_start_title)
                     StartPage.LAUNCHERS -> stringResource(R.string.desktop_start_pick_launcher)
-                    StartPage.APPS -> stringResource(R.string.desktop_start_pick_app)
+                    StartPage.APPS_PRIMARY, StartPage.APPS_SECONDARY ->
+                        stringResource(R.string.desktop_apps_choose)
                 },
             )
         },
         text = {
             when (page) {
-                StartPage.ROOT -> Column {
+                StartPage.ROOT -> Column(Modifier.verticalScroll(rememberScrollState())) {
                     StartRootRow(
                         stringResource(R.string.desktop_start_none),
                         stringResource(R.string.desktop_start_none_sub),
                         selected = mode == DesktopStart.NONE,
                     ) {
-                        CarSettings.setDesktopStart(DesktopStart.NONE)
-                        onDismiss()
+                        // Keep the dialog open so Apps mode appears right under None.
+                        if (mode != DesktopStart.NONE) CarSettings.setDesktopStart(DesktopStart.NONE)
+                    }
+                    if (mode == DesktopStart.NONE) {
+                        SettingsDivider()
+                        Row(
+                            Modifier.fillMaxWidth().clickable { CarSettings.setDesktopAppsMode(!appsMode) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(stringResource(R.string.desktop_apps_mode), style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    stringResource(R.string.desktop_apps_mode_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = appsMode, onCheckedChange = null)
+                        }
+                        if (appsMode) {
+                            SettingsDivider()
+                            StartRootRow(
+                                stringResource(R.string.desktop_apps_single),
+                                stringResource(R.string.desktop_apps_single_sub),
+                                selected = layout == DesktopAppsLayout.SINGLE,
+                            ) { CarSettings.setDesktopAppsLayout(DesktopAppsLayout.SINGLE) }
+                            SettingsDivider()
+                            StartRootRow(
+                                stringResource(R.string.desktop_apps_split),
+                                stringResource(R.string.desktop_apps_split_sub),
+                                selected = layout == DesktopAppsLayout.SPLIT,
+                            ) { CarSettings.setDesktopAppsLayout(DesktopAppsLayout.SPLIT) }
+                            SettingsDivider()
+                            StartRootRow(
+                                stringResource(R.string.desktop_apps_primary),
+                                primaryInfo?.label ?: stringResource(R.string.desktop_apps_unchosen),
+                                selected = false,
+                                chevron = true,
+                            ) { page = StartPage.APPS_PRIMARY }
+                            if (layout == DesktopAppsLayout.SPLIT) {
+                                SettingsDivider()
+                                StartRootRow(
+                                    stringResource(R.string.desktop_apps_secondary),
+                                    secondaryInfo?.label ?: stringResource(R.string.desktop_apps_unchosen),
+                                    selected = false,
+                                    chevron = true,
+                                ) { page = StartPage.APPS_SECONDARY }
+                            }
+                        }
                     }
                     SettingsDivider()
                     StartRootRow(
@@ -153,82 +229,91 @@ private fun DesktopStartDialog(mode: DesktopStart, component: String?, onDismiss
                         selected = false,
                         chevron = true,
                     ) { page = StartPage.LAUNCHERS }
-                    SettingsDivider()
-                    val anySub = if (mode == DesktopStart.APP && chosen != null && !chosen.isLauncher) {
-                        stringResource(R.string.desktop_start_current_short, chosen.label)
-                    } else {
-                        stringResource(R.string.desktop_start_any_sub)
-                    }
-                    StartRootRow(
-                        stringResource(R.string.desktop_start_any),
-                        anySub,
-                        selected = false,
-                        chevron = true,
-                    ) { page = StartPage.APPS }
                 }
-                StartPage.LAUNCHERS, StartPage.APPS -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (page == StartPage.APPS) {
-                        OutlinedTextField(
-                            query,
-                            { query = it },
-                            label = { Text(stringResource(R.string.desktop_start_search)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    val list = apps
-                    if (list == null) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                Text(stringResource(R.string.desktop_start_loading), style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    } else {
-                        val needle = query.trim()
-                        val filtered = if (page == StartPage.APPS && needle.isNotEmpty()) {
-                            list.filter {
-                                it.label.contains(needle, ignoreCase = true) ||
-                                    it.detail.contains(needle, ignoreCase = true) ||
-                                    it.component.contains(needle, ignoreCase = true)
-                            }
-                        } else list
-                        if (filtered.isEmpty()) {
-                            Text(
-                                stringResource(
-                                    if (page == StartPage.LAUNCHERS) R.string.desktop_start_empty_launchers
-                                    else R.string.desktop_start_empty_apps,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 12.dp),
+                StartPage.LAUNCHERS, StartPage.APPS_PRIMARY, StartPage.APPS_SECONDARY ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (page != StartPage.LAUNCHERS) {
+                            OutlinedTextField(
+                                query,
+                                { query = it },
+                                label = { Text(stringResource(R.string.desktop_start_search)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                        val list = apps
+                        if (list == null) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Text(stringResource(R.string.desktop_start_loading), style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                         } else {
-                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                                items(filtered, key = { it.component }) { app ->
-                                    val selected = mode == DesktopStart.APP && component == app.component
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable {
-                                            CarSettings.setDesktopStart(DesktopStart.APP, app.component)
-                                            onDismiss()
-                                        }.padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(selected = selected, onClick = null)
-                                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                                            Text(app.label, style = MaterialTheme.typography.bodyLarge)
-                                            Text(
-                                                app.detail,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                            val needle = query.trim()
+                            val filtered = if (page != StartPage.LAUNCHERS && needle.isNotEmpty()) {
+                                list.filter {
+                                    it.label.contains(needle, ignoreCase = true) ||
+                                        it.detail.contains(needle, ignoreCase = true) ||
+                                        it.component.contains(needle, ignoreCase = true)
+                                }
+                            } else list
+                            if (filtered.isEmpty()) {
+                                Text(
+                                    stringResource(
+                                        if (page == StartPage.LAUNCHERS) R.string.desktop_start_empty_launchers
+                                        else R.string.desktop_start_empty_apps,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            } else {
+                                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                                    items(filtered, key = { it.component }) { app ->
+                                        val selected = when (page) {
+                                            StartPage.LAUNCHERS -> mode == DesktopStart.APP && component == app.component
+                                            StartPage.APPS_PRIMARY -> primary == app.component
+                                            StartPage.APPS_SECONDARY -> secondary == app.component
+                                            StartPage.ROOT -> false
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth().clickable {
+                                                when (page) {
+                                                    StartPage.LAUNCHERS -> {
+                                                        CarSettings.setDesktopStart(DesktopStart.APP, app.component)
+                                                        onDismiss()
+                                                    }
+                                                    StartPage.APPS_PRIMARY -> {
+                                                        CarSettings.setDesktopAppsPrimary(app.component)
+                                                        page = StartPage.ROOT
+                                                        query = ""
+                                                    }
+                                                    StartPage.APPS_SECONDARY -> {
+                                                        CarSettings.setDesktopAppsSecondary(app.component)
+                                                        page = StartPage.ROOT
+                                                        query = ""
+                                                    }
+                                                    StartPage.ROOT -> Unit
+                                                }
+                                            }.padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            RadioButton(selected = selected, onClick = null)
+                                            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                                Text(app.label, style = MaterialTheme.typography.bodyLarge)
+                                                Text(
+                                                    app.detail,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
             }
         },
         confirmButton = {
@@ -301,7 +386,7 @@ private fun loadAllApps(context: Context): List<StartApp> {
         if (activity == null || !activity.enabled) continue
         val label = runCatching { appInfo.loadLabel(pm).toString() }.getOrDefault("").ifBlank { pkgName }
         val component = ComponentName(pkgName, activity.name).flattenToString()
-        val detail = if (preferred != null) pkgName else "$pkgName · ${activity.name.substringAfterLast('.')}"
+        val detail = if (preferred != null) pkgName else "$pkgName – ${activity.name.substringAfterLast('.')}"
         out += StartApp(label, detail, component)
     }
     return out.distinctBy { it.component }
