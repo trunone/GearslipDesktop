@@ -131,11 +131,18 @@ class AudioLink(
     val isReady get() = ready
 
     @Volatile private var holdsSpeakers = false
+    private val focusLock = Any()
     @Volatile private var focusAnswer: CountDownLatch? = null
-    @Volatile private var answerDueBy = 0L
 
-    /** True just after [askForSpeakers] or [handBackSpeakers], when the car's next focus answer is ours. */
-    fun expectsFocusAnswer() = System.currentTimeMillis() < answerDueBy
+    /** True while [askForSpeakers] is waiting for the car's AudioFocusResponse. */
+    fun awaitingFocusAnswer(): Boolean = !asksFocus && synchronized(focusLock) { focusAnswer != null }
+
+    /**
+     * True while the media stream, or the focus claim it keeps through a silent pause, owns the
+     * car's speakers. Directions then need not ask for speakers or hand them back, which would
+     * race the media focus request right after auto-recovery.
+     */
+    val ownsSpeakers: Boolean get() = started || (focusRequested && focusGranted && !takenBack)
 
     /**
      * For directions when nothing of ours is playing, so the car's speakers belong to the radio
@@ -190,24 +197,34 @@ class AudioLink(
     fun askForSpeakers() {
         if (holdsSpeakers || testPaused) return
         val answer = CountDownLatch(1)
-        focusAnswer = answer
-        answerDueBy = System.currentTimeMillis() + FOCUS_WAIT_MS
+        synchronized(focusLock) { focusAnswer = answer }
         holdsSpeakers = true
-        sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, FOCUS_GAIN_TRANSIENT_MAY_DUCK.toLong()))
+        runCatching { sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, FOCUS_GAIN_TRANSIENT_MAY_DUCK.toLong())) }
+            .onFailure {
+                synchronized(focusLock) { if (focusAnswer === answer) focusAnswer = null }
+                holdsSpeakers = false
+                GearslipLog.w("$tag: couldn't ask for the speakers: ${it.message}")
+                return
+            }
         GearslipLog.i("$tag: -> AudioFocusRequest(GAIN_TRANSIENT_MAY_DUCK)")
-        if (!answer.await(FOCUS_WAIT_MS, TimeUnit.MILLISECONDS)) {
+        val answered = answer.await(FOCUS_WAIT_MS, TimeUnit.MILLISECONDS)
+        synchronized(focusLock) { if (focusAnswer === answer) focusAnswer = null }
+        if (!answered) {
             GearslipLog.i("$tag: no focus answer after ${FOCUS_WAIT_MS}ms - speaking anyway")
         }
-        focusAnswer = null
     }
 
     /** Gives back what [askForSpeakers] took, so the other source comes back to full volume. */
     fun handBackSpeakers() {
         if (!holdsSpeakers) return
         holdsSpeakers = false
-        answerDueBy = System.currentTimeMillis() + FOCUS_WAIT_MS
         runCatching { sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, FOCUS_RELEASE.toLong())) }
         GearslipLog.i("$tag: -> AudioFocusRequest(RELEASE)")
+    }
+
+    /** Drops a transient speaker hold without releasing the focus music has taken over. */
+    fun dropSpeakerHold() {
+        holdsSpeakers = false
     }
 
     /**
@@ -350,10 +367,10 @@ class AudioLink(
     fun onFocus(state: Int) {
         val name = FOCUS_STATES[state] ?: "unknown($state)"
         GearslipLog.i("$tag: <- AudioFocusResponse state=$name")
-        if (!asksFocus || expectsFocusAnswer()) {
+        if (!asksFocus) {
             // Directions speak whatever the answer: a lost turn is worse than a loud one.
-            answerDueBy = 0L
-            focusAnswer?.countDown()
+            val pending = synchronized(focusLock) { focusAnswer.also { focusAnswer = null } }
+            pending?.countDown()
             return
         }
         val had = focusGranted
@@ -622,11 +639,52 @@ class AudioLink(
         GearslipLog.i("$tag: only silence for a while - stream stopped, speakers kept")
     }
 
-    fun resumeAfterSilence() {
-        if (!silenced) return
-        silenced = false
-        GearslipLog.i("$tag: sound again - streaming")
-        startStream()
+    /**
+     * A sound chunk arrived. Resume a stream stopped for silence, or restart it when it stopped
+     * while our focus claim stood (or the car's focus answer was missed) without the car taking
+     * the speakers back. Continuous music must not stay silent after a directions prompt raced
+     * the media start on auto-recovery.
+     */
+    fun soundArrived(quietMs: Long, sound: Boolean) {
+        if (silenced) {
+            silenced = false
+            when {
+                pausedForNow ->
+                    GearslipLog.i("$tag: sound again while the car has the speakers for now - waiting for them back")
+                takenBack ->
+                    GearslipLog.i("$tag: sound again while the car has another source - not streaming")
+                !ready || testPaused -> {}
+                !asksFocus || focusGranted -> {
+                    GearslipLog.i("$tag: sound again - streaming")
+                    startStream()
+                }
+                focusRequested -> reaskAndStart()
+                else -> {
+                    GearslipLog.i("$tag: sound again with no focus claim - asking for the speakers and streaming")
+                    start()
+                }
+            }
+        } else if (sound && !started && ready && !testPaused && !takenBack && !pausedForNow) {
+            when {
+                !asksFocus -> startStream()
+                !focusRequested -> {
+                    GearslipLog.i("$tag: sound with no stream - asking for the speakers and streaming")
+                    start()
+                }
+                focusGranted -> {
+                    GearslipLog.i("$tag: sound with the speakers still ours - streaming")
+                    startStream()
+                }
+                else -> reaskAndStart()
+            }
+        }
+        if (sound) soundAgain(quietMs)
+    }
+
+    private fun reaskAndStart() {
+        GearslipLog.i("$tag: asking for the speakers again")
+        focusRequested = false
+        askAndStart()
     }
 
     override fun stop() {

@@ -495,7 +495,7 @@ class GearslipRunner(
                 } else {
                     // One answer for both sinks: it is the directions' while they wait on one.
                     val guidance = guidanceLink
-                    if (guidance != null && guidance.expectsFocusAnswer()) {
+                    if (guidance != null && guidance.awaitingFocusAnswer()) {
                         guidance.onFocus(state)
                         CarApiTest.audioFocusResponse(CarApi.GUIDANCE_AUDIO, state)
                     } else {
@@ -955,7 +955,7 @@ class GearslipRunner(
             sessionId = GUIDANCE_SESSION_ID,
             asksFocus = false,
             onReady = {
-                DirectionsVoice.attach(it, musicIsOurs = { audioLink?.streaming == true }, musicSink = { audioLink?.takeIf { link -> link.isReady } })
+                DirectionsVoice.attach(it, musicIsOurs = { audioLink?.ownsSpeakers == true }, musicSink = { audioLink?.takeIf { link -> link.isReady } })
             },
             onClose = { DirectionsVoice.detach(it) },
         )

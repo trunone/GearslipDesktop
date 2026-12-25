@@ -55,8 +55,10 @@ object DirectionsVoice {
     /** The car's music sink once it's set up, for [CarSettings.directionsOverMusic]. */
     @Volatile private var musicSink: () -> AudioLink? = { null }
     private val speaker = Executors.newSingleThreadScheduledExecutor { Thread(it, "gearslip-directions").apply { isDaemon = true } }
+    /** Serializes guidance's focus asks and hand-backs with the media stream taking the speakers. */
+    private val holdLock = Any()
     /** Counts announcements, so a hand-back scheduled after one is dropped if another has begun. */
-    private var spoken = 0
+    @Volatile private var spoken = 0
     @Volatile private var latest = 0
 
     private var turnKey: String? = null
@@ -128,6 +130,35 @@ object DirectionsVoice {
         voiceOn = false
     }
 
+    /**
+     * Lets the media stream take the speakers at the start of a drive or after auto-recovery.
+     * Serialized with guidance's own focus asks and hand-backs so the two requests cannot
+     * overtake each other, and a transient hold guidance still had is dropped instead of
+     * sending a RELEASE that would race the media's GAIN.
+     */
+    fun mediaStarting(start: () -> Unit) = synchronized(holdLock) {
+        start()
+        if (musicIsOurs()) link?.dropSpeakerHold()
+    }
+
+    /** Asks for the speakers before a turn unless the music stream already owns them. */
+    private fun askForSpeakersIfNeeded(sink: AudioLink) = synchronized(holdLock) {
+        if (!musicIsOurs()) sink.askForSpeakers()
+    }
+
+    /**
+     * Gives the speakers back once the hold after a turn has run, unless the music stream took
+     * them over meanwhile: then its GAIN stands and a guidance RELEASE would fight it.
+     */
+    private fun scheduleHandBack(sink: AudioLink, turn: Int) {
+        speaker.schedule({
+            synchronized(holdLock) {
+                if (turn != spoken) return@synchronized
+                if (musicIsOurs()) sink.dropSpeakerHold() else sink.handBackSpeakers()
+            }
+        }, HOLD_MS, TimeUnit.MILLISECONDS)
+    }
+
     /** The directions sink's rate and channels, for recording the map app's voice to fit it. */
     fun sinkFormat(): Pair<Int, Int>? = link?.let { it.sampleRate to it.channels }
 
@@ -171,7 +202,7 @@ object DirectionsVoice {
             }
             latest++ // a spoken turn still waiting would only repeat it
             GearslipLog.i("guidance: passing on the map app's voice")
-            if (!musicIsOurs()) sink.askForSpeakers()
+            askForSpeakersIfNeeded(sink)
             sink.start()
         }
         sink.write(buffer.copyOf(n), n)
@@ -197,7 +228,7 @@ object DirectionsVoice {
         voiceOn = false
         sink.stop()
         val turn = ++spoken
-        speaker.schedule({ if (turn == spoken) sink.handBackSpeakers() }, HOLD_MS, TimeUnit.MILLISECONDS)
+        scheduleHandBack(sink, turn)
         GearslipLog.i("guidance: the map app finished speaking")
     }
 
@@ -500,12 +531,12 @@ object DirectionsVoice {
         // Logged before speaking too, so a car that dies mid-announcement shows what it was doing.
         GearslipLog.i("guidance: speaking $what")
         // Held through back-to-back prompts rather than asked for and given back each time.
-        if (!musicIsOurs()) sink.askForSpeakers()
+        askForSpeakersIfNeeded(sink)
         val turn = ++spoken
         try {
             stream(sink, pcm)
         } finally {
-            speaker.schedule({ if (turn == spoken) sink.handBackSpeakers() }, HOLD_MS, TimeUnit.MILLISECONDS)
+            scheduleHandBack(sink, turn)
         }
         GearslipLog.i("guidance: spoke $what (${pcm.size / (2 * sink.channels) * 1000 / sink.sampleRate} ms)")
     }

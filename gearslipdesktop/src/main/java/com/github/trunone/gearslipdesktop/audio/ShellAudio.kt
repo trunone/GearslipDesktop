@@ -37,6 +37,7 @@ internal object ShellAudio {
     }
 
     /** Starts recording; [onFailed] runs on the main thread if the shell can't. */
+    @Synchronized
     fun start(context: Context, onFailed: () -> Unit) {
         if (reading) return
         reading = true
@@ -67,6 +68,9 @@ internal object ShellAudio {
     }
 
     private fun pump(pipe: ParcelFileDescriptor, rate: Int, channels: Int, context: Context) {
+        // Start the car's media stream before guidance capture starts, so a map prompt arriving
+        // right after auto-recovery cannot race the media focus request.
+        CarAudio.captureStarted()
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val buffer = ByteArray(CHUNK_BYTES)
@@ -78,7 +82,6 @@ internal object ShellAudio {
                     // REMOTE_SUBMIX is recorded after the phone's volume, so a quiet phone made
                     // the car's sound nearly inaudible. Hold the media stream at max for the drive.
                     raiseMediaVolume(context)
-                    CarAudio.captureStarted()
                     while (reading) {
                         val n = input.read(buffer)
                         if (n < 0) break
@@ -152,6 +155,7 @@ internal object ShellAudio {
         }.onFailure { log.w("couldn't give the phone's media volume back: ${it.message}") }
     }
 
+    @Synchronized
     fun stop() {
         reading = false
         stopGuidance()
@@ -170,6 +174,7 @@ internal object ShellAudio {
      * goes through Shizuku and the car has a directions channel; if it can't, nothing changes and
      * Gearslip speaks the turns itself.
      */
+    @Synchronized
     fun startGuidance(context: Context) {
         if (guiding || !reading) return
         val (rate, channels) = DirectionsVoice.sinkFormat() ?: return
@@ -212,6 +217,7 @@ internal object ShellAudio {
         }
     }
 
+    @Synchronized
     fun stopGuidance() {
         guiding = false
         if (!guidanceAcquired) return

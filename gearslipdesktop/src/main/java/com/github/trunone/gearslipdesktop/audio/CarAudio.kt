@@ -138,10 +138,20 @@ object CarAudio {
         if (CarSettings.desktopMode.value) {
             GearslipLog.w("audio: Shizuku couldn't record the phone's sound - desktop mode stays on Shizuku audio only")
             if (_capture.value == Capture.ASKING) _capture.value = Capture.OFF
+            if (wanted && link != null && appContext != null && shizukuRetries < SHIZUKU_RETRY_LIMIT) {
+                shizukuRetries++
+                main.postDelayed({
+                    if (CarSettings.desktopMode.value && wanted && link != null && _capture.value != Capture.ON) {
+                        onShizukuReady()
+                    }
+                }, SHIZUKU_RETRY_MS)
+            }
             return
         }
         askForConsent()
     }
+
+    @Volatile private var shizukuRetries = 0
 
     /**
      * Shizuku became ready while desktop mode is on. If the car's sound sink is open and the
@@ -152,12 +162,14 @@ object CarAudio {
         wanted = true
         val context = appContext ?: return
         if (link == null) {
+            GearslipLog.i("audio: desktop mode has no media sink yet - will start when the car offers one")
             openSink?.invoke()
             return
         }
         if (_capture.value == Capture.ON) return
         if (!ShellAudio.available(context)) return
         _capture.value = Capture.ASKING
+        GearslipLog.i("audio: desktop mode starts Shizuku audio after recovery")
         ShellAudio.start(context, onFailed = ::onShizukuAudioFailed)
     }
 
@@ -205,6 +217,7 @@ object CarAudio {
         main.removeCallbacks(releaseWhenGone)
         wanted = false
         toldBlocked = false
+        shizukuRetries = 0
         ShellAudio.stop()
         AudioCaptureService.stop()
         _capture.value = Capture.OFF
@@ -250,8 +263,10 @@ object CarAudio {
 
     internal fun captureStarted() {
         _capture.value = Capture.ON
+        shizukuRetries = 0
         quietSince = android.os.SystemClock.elapsedRealtime()
-        link?.start()
+        val media = link ?: return
+        com.github.trunone.gearslipdesktop.car.DirectionsVoice.mediaStarting { media.start() }
     }
 
     internal fun captureStopped() {
@@ -268,8 +283,7 @@ object CarAudio {
             if (sound || voice != null) {
                 val quietMs = now - quietSince
                 quietSince = now
-                stream.resumeAfterSilence()
-                if (sound) stream.soundAgain(quietMs)
+                stream.soundArrived(quietMs, sound)
             } else if (now - quietSince >= SILENCE_STOP_MS) {
                 stream.pauseForSilence()
             }
@@ -282,6 +296,10 @@ object CarAudio {
 
     /** Digital silence this long stops the stream. Short gaps between songs keep it running. */
     private const val SILENCE_STOP_MS = 5_000L
+
+    /** How often desktop mode retries a Shizuku recording that failed to start. */
+    private const val SHIZUKU_RETRY_LIMIT = 3
+    private const val SHIZUKU_RETRY_MS = 2_000L
 
     private val voiceLock = Any()
     private var spoken: ByteArray? = null
