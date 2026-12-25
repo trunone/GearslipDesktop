@@ -367,6 +367,7 @@ private fun Arrow() = Icon(
 @Composable
 private fun StatusCard(status: SessionStatus.Snapshot, onOpenCarGroup: (CarGroup) -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val desktopMode by CarSettings.desktopMode.collectAsState()
     val (container, content) = when (status.phase) {
         SessionStatus.Phase.PROJECTING -> scheme.primaryContainer to scheme.onPrimaryContainer
         SessionStatus.Phase.CONNECTING -> scheme.secondaryContainer to scheme.onSecondaryContainer
@@ -378,7 +379,8 @@ private fun StatusCard(status: SessionStatus.Snapshot, onOpenCarGroup: (CarGroup
     val live = status.phase == SessionStatus.Phase.CONNECTING || status.phase == SessionStatus.Phase.PROJECTING
     val context = LocalContext.current
     val grapheneOs = remember { UsageStats.isGrapheneOs(context) }
-    val noCar = chargingWithNoCar(status.phase == SessionStatus.Phase.IDLE)
+    // Desktop mode is wireless-only: charging over a cable is not a hint that a car can connect.
+    val noCar = !desktopMode && chargingWithNoCar(status.phase == SessionStatus.Phase.IDLE)
     Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.extraLarge) {
       Column(Modifier.fillMaxWidth().padding(24.dp)) {
         Row(
@@ -409,6 +411,7 @@ private fun StatusCard(status: SessionStatus.Snapshot, onOpenCarGroup: (CarGroup
                 val detail = when (status.phase) {
                     SessionStatus.Phase.IDLE -> stringResource(
                         when {
+                            desktopMode -> R.string.status_idle_detail_desktop
                             !noCar -> R.string.status_idle_detail
                             grapheneOs -> R.string.status_no_car_graphene
                             else -> R.string.status_no_car
@@ -417,8 +420,12 @@ private fun StatusCard(status: SessionStatus.Snapshot, onOpenCarGroup: (CarGroup
                     SessionStatus.Phase.PROJECTING -> stringResource(R.string.status_projecting_detail)
                     SessionStatus.Phase.DISCONNECTED -> stringResource(R.string.status_disconnected_detail)
                     SessionStatus.Phase.CONNECTING -> when (status.stuckOn) {
-                        SessionStatus.Link.CABLE -> stringResource(R.string.status_stuck_cable)
-                        SessionStatus.Link.WIRELESS -> stringResource(R.string.status_stuck_wireless)
+                        SessionStatus.Link.CABLE -> stringResource(
+                            if (desktopMode) R.string.status_stuck_wireless_desktop else R.string.status_stuck_cable,
+                        )
+                        SessionStatus.Link.WIRELESS -> stringResource(
+                            if (desktopMode) R.string.status_stuck_wireless_desktop else R.string.status_stuck_wireless,
+                        )
                         null -> status.detail
                     }
                     else -> status.detail
@@ -447,11 +454,11 @@ private fun StatusCard(status: SessionStatus.Snapshot, onOpenCarGroup: (CarGroup
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) { Text(stringResource(R.string.status_cert_button), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
         }
-        // The other way in: wireless, right under the cable's instructions.
+        // Wireless is the only way in from desktop mode; the cable button is for Car UI mode only.
         if (!live) {
             Spacer(Modifier.height(20.dp))
             WirelessButton()
-            CableButton()
+            if (!desktopMode) CableButton()
         }
       }
     }

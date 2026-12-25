@@ -76,7 +76,7 @@ object AppSettings {
      * Only the alias changes: the driver's "always open with Gearslip" choice for the car is kept.
      */
     fun applyGearslipEnabled(context: Context) {
-        val value = gearslipEnabled(context) && cableEnabled(context)
+        val value = gearslipEnabled(context) && cableUsable(context)
         val appContext = context.applicationContext
         // The class name comes from the code's namespace, not the package: a debug build installs
         // as ".dev", but the alias is still com.github.trunone.gearslipdesktop.GearslipUsbAccessory.
@@ -103,6 +103,16 @@ object AppSettings {
         prefs(context).edit().putBoolean(KEY_CABLE_ENABLED, value).apply()
         applyGearslipEnabled(context)
     }
+
+    /** Desktop mode connects wirelessly only, so the cable is off there regardless of its saved switch. */
+    fun cableConnectionAllowed(desktopMode: Boolean, cableEnabled: Boolean): Boolean =
+        !desktopMode && cableEnabled
+
+    /** Whether the cable may be used right now: on in settings and desktop mode is off. */
+    fun cableUsable(context: Context): Boolean = cableConnectionAllowed(
+        com.github.trunone.gearslipdesktop.car.CarSettings.desktopMode.value,
+        cableEnabled(context),
+    )
 
     /**
      * Whether a known car coming up over Bluetooth starts wireless by itself. Off, the car's own

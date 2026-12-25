@@ -55,6 +55,7 @@ class LauncherActivity : ComponentActivity() {
         GearslipLog.init(this)
         GearslipLog.installCrashHandler()
         CarSettings.init(this)
+        AppSettings.applyGearslipEnabled(this)
         CarKeys.init(this)
         Prefetch.warm(this)
         CarEnvironment.setPhoneTheme(resources.configuration)

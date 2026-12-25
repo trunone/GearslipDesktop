@@ -204,11 +204,17 @@ internal fun ConnectionRows() {
                 enabled = it
                 AppSettings.setGearslipEnabled(context, it)
             },
-            subtitle = stringResource(if (enabled) R.string.settings_use_in_car_on else R.string.settings_use_in_car_off),
+            subtitle = stringResource(
+                when {
+                    !enabled -> R.string.settings_use_in_car_off
+                    desktop -> R.string.settings_use_in_car_on_desktop
+                    else -> R.string.settings_use_in_car_on
+                },
+            ),
             icon = Icons.Filled.Settings,
             trailing = { Switch(checked = enabled, onCheckedChange = null) },
         )
-        ConnectionOrderRows()
+        ConnectionOrderRows(desktop)
         // For a head unit or a tablet on the dash: the car UI becomes the device's home screen.
         // Desktop mode streams the phone's own launcher, so Gearslip's car UI isn't a home screen.
         if (!desktop) {
@@ -256,10 +262,31 @@ internal fun ConnectionRows() {
  * down, and each has its own switch. Wireless off keeps Gearslip from fighting the car's Bluetooth.
  */
 @Composable
-private fun ConnectionOrderRows() {
+private fun ConnectionOrderRows(desktop: Boolean) {
     val context = LocalContext.current
-    var cable by remember { mutableStateOf(AppSettings.cableEnabled(context)) }
     var wireless by remember { mutableStateOf(AppSettings.wirelessAutoConnect(context)) }
+    if (desktop) {
+        // Desktop mode connects wirelessly only; the cable switch and order stay saved for Car UI.
+        Text(
+            stringResource(R.string.settings_desktop_wireless_only),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        )
+        SettingsRow(
+            stringResource(R.string.settings_wireless_auto),
+            Modifier.toggleable(wireless, role = Role.Switch) {
+                wireless = it
+                AppSettings.setWirelessAutoConnect(context, it)
+            },
+            subtitle = stringResource(
+                if (wireless) R.string.settings_wireless_auto_on else R.string.settings_wireless_auto_off,
+            ),
+            trailing = { Switch(checked = wireless, onCheckedChange = null) },
+        )
+        return
+    }
+    var cable by remember { mutableStateOf(AppSettings.cableEnabled(context)) }
     var order by remember { mutableStateOf(AppSettings.connectionOrder(context)) }
     val links = if (order == AppSettings.ConnectionOrder.CABLE_FIRST) listOf(true, false) else listOf(false, true)
     fun swap() {

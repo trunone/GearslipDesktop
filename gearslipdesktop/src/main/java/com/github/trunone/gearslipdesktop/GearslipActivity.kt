@@ -160,11 +160,28 @@ class GearslipActivity : ComponentActivity(), Projection {
             val accessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY, UsbAccessory::class.java)
             if (accessory != null && intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
                 GearslipLog.i("cable: allowed")
-                start(accessory)
+                if (!cableBlocked("permission allowed")) start(accessory)
             } else {
                 GearslipLog.w("cable: Android's dialog was declined")
             }
         }
+    }
+
+    /**
+     * The cable isn't usable right now: desktop mode is wireless-only, or the driver switched the
+     * cable off in Connection. Logs why and returns true so the caller leaves the USB accessory
+     * alone (it can charge or go to another app).
+     */
+    private fun cableBlocked(where: String): Boolean {
+        if (CarSettings.desktopMode.value) {
+            GearslipLog.i("cable: $where - desktop mode connects wirelessly only")
+            return true
+        }
+        if (!AppSettings.cableEnabled(this)) {
+            GearslipLog.i("cable: $where - the cable is switched off")
+            return true
+        }
+        return false
     }
 
     /**
@@ -696,10 +713,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             GearslipLog.w("attach intent named an accessory that isn't plugged in - ignored")
             return
         }
-        if (!AppSettings.cableEnabled(this)) {
-            GearslipLog.i("accessory attached, but the cable is switched off - not connecting")
-            return
-        }
+        if (cableBlocked("accessory attached")) return
         GearslipLog.i("accessory attached by the system")
         if (AppSettings.connectionOrder(this) == AppSettings.ConnectionOrder.WIRELESS_FIRST && wirelessActive()) {
             GearslipLog.i("wireless comes first and is on it - holding the cable back")
@@ -730,7 +744,8 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     /** Wireless gave up before reaching the car: use the cable if there is one. */
     private fun fallBackToCable() {
-        if (!AppSettings.gearslipEnabled(this) || !AppSettings.cableEnabled(this)) return
+        if (!AppSettings.gearslipEnabled(this)) return
+        if (cableBlocked("wireless gave up - not falling back to the cable")) return
         if (descriptor != null || wirelessSocket != null) return
         val accessory = deferredAccessory ?: CableLink.attached(this) ?: return
         deferredAccessory = null
@@ -741,6 +756,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     /** Home's Connect with cable. */
     private fun connectCableByHand() {
         if (!AppSettings.gearslipEnabled(this)) return
+        if (cableBlocked("connecting by hand")) return
         val accessory = deferredAccessory ?: CableLink.attached(this)
         if (accessory == null) {
             GearslipLog.w("cable: nothing is plugged in")
@@ -753,6 +769,7 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     /** Opens [accessory], first asking Android when the car didn't hand it over itself. */
     private fun openCable(accessory: UsbAccessory) {
+        if (cableBlocked("opening the accessory")) return
         val manager = getSystemService(UsbManager::class.java)
         if (manager.hasPermission(accessory)) {
             start(accessory)
@@ -784,7 +801,13 @@ class GearslipActivity : ComponentActivity(), Projection {
             GearslipLog.i("auto-connect: the car is on USB already - staying on USB")
             return
         }
-        // Cable first: give a cable the car may be bringing up a moment to show, and take it if it does.
+        // Cable first: give a cable the car may be bringing up a moment to show, and take it if it
+        // does. Desktop mode is wireless-only, so it skips the cable and its wait entirely.
+        if (CarSettings.desktopMode.value) {
+            GearslipLog.i("auto-connect: desktop mode connects wirelessly only - skipping the cable")
+            connectWireless(address)
+            return
+        }
         if (AppSettings.connectionOrder(this) == AppSettings.ConnectionOrder.CABLE_FIRST && AppSettings.cableEnabled(this)) {
             CableLink.attached(this)?.let { cable ->
                 GearslipLog.i("auto-connect: cable first, and one is plugged in - using it")
@@ -833,6 +856,11 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     private fun start(accessory: UsbAccessory) {
+        if (!AppSettings.gearslipEnabled(this)) {
+            GearslipLog.i("cable: GearslipDesktop is switched off - not starting a cable session")
+            return
+        }
+        if (cableBlocked("starting the cable session")) return
         // A fresh ATTACHED intent means the system wants a new session, whatever state the old
         // one is in - closing first guarantees openAccessory() below never fights a descriptor
         // this same process forgot to release. The old worker thread often isn't alive by this

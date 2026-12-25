@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.github.trunone.gearslipdesktop.AppSettings
 import com.github.trunone.gearslipdesktop.CableLink
 import com.github.trunone.gearslipdesktop.R
+import com.github.trunone.gearslipdesktop.car.CarSettings
 
 /**
  * Wired Android Auto by hand, under the wireless button: opens the car on the cable, for when
@@ -35,6 +37,8 @@ import com.github.trunone.gearslipdesktop.R
 @Composable
 internal fun CableButton() {
     val context = LocalContext.current
+    val desktop by CarSettings.desktopMode.collectAsState()
+    if (desktop) return
     if (!remember { AppSettings.cableEnabled(context) }) return
     var nothingPlugged by remember { mutableStateOf(false) }
     FilledTonalButton(

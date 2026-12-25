@@ -316,7 +316,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             )
             if (!desktopMode) add(str(if (speakDirections) R.string.summary_directions_on else R.string.summary_directions_off))
         }
-        CarGroup.CONNECTION -> connectionSummary(context)
+        CarGroup.CONNECTION -> connectionSummary(context, desktopMode)
         CarGroup.PLACES -> places.mapIndexedNotNull { i, place ->
             when {
                 place.address.isBlank() -> null
@@ -385,14 +385,20 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
 /** The car groups whose settings still reach the car in desktop mode. */
 private val DESKTOP_GROUPS = setOf(CarGroup.SCREEN, CarGroup.SOUND, CarGroup.CONNECTION, CarGroup.MORE)
 
-/** Which link Gearslip tries first, and any that are switched off. */
-private fun connectionSummary(context: android.content.Context): List<String> {
-    val cable = com.github.trunone.gearslipdesktop.AppSettings.cableEnabled(context)
+/** Which link Gearslip tries first, and any that are switched off. Desktop mode is wireless-only. */
+private fun connectionSummary(context: android.content.Context, desktopMode: Boolean): List<String> {
+    val enabled = com.github.trunone.gearslipdesktop.AppSettings.gearslipEnabled(context)
+    if (!enabled) return listOf(context.getString(R.string.summary_gearslip_off))
     val wireless = com.github.trunone.gearslipdesktop.AppSettings.wirelessAutoConnect(context)
+    if (desktopMode) {
+        return listOf(
+            context.getString(if (wireless) R.string.summary_wireless_only else R.string.summary_wireless_only_manual),
+        )
+    }
+    val cable = com.github.trunone.gearslipdesktop.AppSettings.cableEnabled(context)
     val cableFirst = com.github.trunone.gearslipdesktop.AppSettings.connectionOrder(context) ==
         com.github.trunone.gearslipdesktop.AppSettings.ConnectionOrder.CABLE_FIRST
     return when {
-        !com.github.trunone.gearslipdesktop.AppSettings.gearslipEnabled(context) -> listOf(context.getString(R.string.summary_gearslip_off))
         cable && wireless -> listOf(context.getString(if (cableFirst) R.string.summary_cable_first else R.string.summary_wireless_first))
         cable -> listOf(context.getString(R.string.summary_cable_only))
         wireless -> listOf(context.getString(R.string.summary_wireless_only))

@@ -801,6 +801,8 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         desktopModeFlow.value = on
         AppSettings.putString(app, KEY_DESKTOP_MODE, on.toString())
         com.github.trunone.gearslipdesktop.audio.CarAudio.onDesktopModeChanged()
+        // Desktop mode is wireless-only: disable or restore the USB accessory alias right away.
+        runCatching { AppSettings.applyGearslipEnabled(app) }
     }
 
     /**
