@@ -676,22 +676,42 @@ class GearslipActivity : ComponentActivity(), Projection {
         if (!waitingForShizuku) GearslipLog.w("desktop: warning on the car screen: $message")
         val projector = ScreenProjector(this).also { screenProjector = it }
         projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) {
-            if (waitingForShizuku) {
-                val shizuku by ShizukuSetup.state.collectAsState()
-                DesktopModeFallbackScreen(
-                    title = stringResource(R.string.desktop_fallback_waiting_title),
-                    message = if (shizuku == ShizukuSetup.State.READY) {
-                        stringResource(R.string.desktop_fallback_starting)
-                    } else {
-                        stringResource(desktopFallbackWarning(shizuku))
-                    },
-                )
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val shizuku by ShizukuSetup.state.collectAsState()
+            val title = if (waitingForShizuku) {
+                stringResource(R.string.desktop_fallback_waiting_title)
             } else {
-                DesktopModeFallbackScreen(
-                    title = stringResource(R.string.desktop_fallback_title),
-                    message = message,
-                )
+                stringResource(R.string.desktop_fallback_title)
             }
+            val body = if (waitingForShizuku) {
+                if (shizuku == ShizukuSetup.State.READY) stringResource(R.string.desktop_fallback_starting)
+                else stringResource(desktopFallbackWarning(shizuku))
+            } else {
+                message
+            }
+            var actionLabel: String? = null
+            var action: (() -> Unit)? = null
+            when (shizuku) {
+                ShizukuSetup.State.MISSING -> {
+                    actionLabel = stringResource(R.string.shizuku_get)
+                    action = { com.github.trunone.gearslipdesktop.ui.GearslipLinks.open(context, "https://shizuku.rikka.app") }
+                }
+                ShizukuSetup.State.STOPPED, ShizukuSetup.State.NEEDS_PERMISSION -> {
+                    actionLabel = stringResource(R.string.shizuku_open)
+                    action = {
+                        if (!ShizukuSetup.openApp(context)) {
+                            com.github.trunone.gearslipdesktop.ui.GearslipLinks.open(context, "https://shizuku.rikka.app")
+                        }
+                    }
+                }
+                ShizukuSetup.State.READY -> Unit
+            }
+            DesktopModeFallbackScreen(
+                title = title,
+                message = body,
+                actionLabel = actionLabel,
+                onAction = action,
+            )
         }
         if (waitingForShizuku) watchShizukuForDesktop()
     }

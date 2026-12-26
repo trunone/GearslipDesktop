@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -913,6 +914,10 @@ internal fun DesktopModeShizukuWarning(modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val state by com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.state.collectAsState()
     LaunchedEffect(Unit) { com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.refresh() }
+    LifecycleResumeEffect(Unit) {
+        com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.refresh()
+        onPauseOrDispose { }
+    }
     val warning = com.github.trunone.gearslipdesktop.desktop.desktopShizukuWarning(state)
     if (warning == 0) return
     Column(
@@ -930,12 +935,16 @@ internal fun DesktopModeShizukuWarning(modifier: Modifier = Modifier) {
                     onClick = { GearslipLinks.open(context, "https://shizuku.rikka.app") },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.shizuku_get)) }
-            com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.State.NEEDS_PERMISSION ->
+            com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.State.NEEDS_PERMISSION -> {
                 androidx.compose.material3.OutlinedButton(
                     onClick = { com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.setUp() },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.shizuku_set_up)) }
-            else -> Unit
+                OpenShizukuButton(Modifier.fillMaxWidth())
+            }
+            com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.State.STOPPED ->
+                OpenShizukuButton(Modifier.fillMaxWidth())
+            com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.State.READY -> Unit
         }
     }
 }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Handler
@@ -100,6 +101,19 @@ object ShizukuSetup {
             }
             else -> Unit
         }
+    }
+
+    /**
+     * Opens the installed Shizuku app on the phone, so its service can be started or Gearslip
+     * allowed. False when there is no app to open or Android refused the launch.
+     */
+    fun openApp(context: Context): Boolean {
+        val launch = runCatching { context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) }.getOrNull()
+            ?: Intent(Intent.ACTION_MAIN).setClassName(SHIZUKU_PACKAGE, "moe.shizuku.manager.MainActivity")
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(launch) }
+            .onFailure { log.w("couldn't open the Shizuku app: ${it.message}") }
+            .isSuccess
     }
 
     /** A car connected: put back anything missing, without asking, if Shizuku is up and allowed. */

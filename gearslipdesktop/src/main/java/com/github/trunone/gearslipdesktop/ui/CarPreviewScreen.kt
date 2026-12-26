@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -51,6 +54,7 @@ import com.github.trunone.gearslipdesktop.car.CarUi
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.desktop.desktopShizukuWarning
+import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 
 /**
  * Runs the real car UI on the bench and shows it on the phone.
@@ -300,12 +304,33 @@ private fun DesktopPreviewFrame(width: Int, height: Int, density: Int, modifier:
             )
         }
         when {
-            warning != 0 -> Text(
-                stringResource(warning),
+            warning != 0 -> Column(
                 Modifier.padding(24.dp),
-                color = Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    stringResource(warning),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
+                when (shizuku) {
+                    ShizukuSetup.State.MISSING -> Button(
+                        onClick = { GearslipLinks.open(context, "https://shizuku.rikka.app") },
+                    ) { Text(stringResource(R.string.shizuku_get)) }
+                    ShizukuSetup.State.STOPPED -> Button(
+                        onClick = {
+                            if (!ShizukuSetup.openApp(context)) GearslipLinks.open(context, "https://shizuku.rikka.app")
+                        },
+                    ) { Text(stringResource(R.string.shizuku_open)) }
+                    ShizukuSetup.State.NEEDS_PERMISSION -> {
+                        Button(onClick = { ShizukuSetup.setUp() }) { Text(stringResource(R.string.shizuku_set_up)) }
+                        OpenShizukuButton()
+                    }
+                    ShizukuSetup.State.READY -> Unit
+                }
+            }
             failed -> Text(
                 stringResource(R.string.native_app_failed),
                 Modifier.padding(16.dp),

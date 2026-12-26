@@ -854,6 +854,7 @@
     <string name="shizuku_working">Setting up…</string>
     <string name="shizuku_done">Shizuku is set up. Nothing else to do.</string>
     <string name="shizuku_stopped">Shizuku is installed but not running. Start it in the Shizuku app, then come back here.</string>
+    <string name="shizuku_open">Open Shizuku</string>
     <string name="web_start_page">Start page</string>
     <string name="web_fullscreen">Full screen</string>
 

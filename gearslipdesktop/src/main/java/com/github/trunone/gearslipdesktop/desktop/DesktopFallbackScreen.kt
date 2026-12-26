@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,7 +34,12 @@ import androidx.compose.ui.unit.dp
  * car UI, so choosing desktop mode really replaces the car UI.
  */
 @Composable
-internal fun DesktopModeFallbackScreen(title: String, message: String) {
+internal fun DesktopModeFallbackScreen(
+    title: String,
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     val scheme = darkColorScheme()
     MaterialTheme(colorScheme = scheme) {
         Surface(Modifier.fillMaxSize(), color = Color.Black) {
@@ -54,6 +61,14 @@ internal fun DesktopModeFallbackScreen(title: String, message: String) {
                             )
                         }
                         Text(message, style = MaterialTheme.typography.titleMedium)
+                        if (actionLabel != null && onAction != null) {
+                            Button(
+                                onClick = onAction,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 56.dp),
+                            ) {
+                                Text(actionLabel, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
                     }
                 }
             }

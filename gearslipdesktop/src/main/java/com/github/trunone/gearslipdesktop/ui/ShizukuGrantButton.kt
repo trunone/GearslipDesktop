@@ -49,12 +49,36 @@ fun ShizukuGrantButton(modifier: Modifier = Modifier, required: Boolean = false)
         when {
             // Phone apps on the car screen need Shizuku's permission even when adb did the grants.
             granted && state == ShizukuSetup.State.READY -> Text(stringResource(R.string.shizuku_done), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            state == ShizukuSetup.State.STOPPED -> Text(stringResource(R.string.shizuku_stopped), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            state == ShizukuSetup.State.STOPPED -> {
+                Text(stringResource(R.string.shizuku_stopped), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OpenShizukuButton(Modifier.fillMaxWidth())
+            }
+            state == ShizukuSetup.State.NEEDS_PERMISSION -> {
+                OutlinedButton(onClick = ShizukuSetup::setUp, enabled = !working, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(if (working) R.string.shizuku_working else R.string.shizuku_set_up))
+                }
+                OpenShizukuButton(Modifier.fillMaxWidth())
+            }
             else -> OutlinedButton(onClick = ShizukuSetup::setUp, enabled = !working, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(if (working) R.string.shizuku_working else R.string.shizuku_set_up))
             }
         }
     }
+}
+
+/**
+ * Opens the Shizuku app so its service can be started or Gearslip allowed, falling back to the
+ * Shizuku website when the app can't be opened.
+ */
+@Composable
+internal fun OpenShizukuButton(modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    OutlinedButton(
+        onClick = {
+            if (!ShizukuSetup.openApp(context)) GearslipLinks.open(context, "https://shizuku.rikka.app")
+        },
+        modifier = modifier,
+    ) { Text(stringResource(R.string.shizuku_open)) }
 }
 
 /**
