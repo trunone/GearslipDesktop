@@ -61,11 +61,12 @@ class DesktopLayoutTest {
     }
 
     @Test
-    fun appsModeWithoutFirstAppStartsNothing() {
+    fun appsModeWithoutFirstAppFallsBackToPhoneLauncher() {
         val plan = planDesktopLaunch(
             DesktopStart.NONE, null, true, DesktopAppsLayout.SPLIT, null, "com.example.music/.Main",
         )
-        assertEquals(DesktopLaunchMode.NONE, plan.mode)
+        assertEquals(DesktopLaunchMode.SYSTEM_DEFAULT, plan.mode)
+        assertFalse(plan.split)
         assertFalse(plan.returnsHomeToApp)
     }
 

@@ -15,13 +15,38 @@ class DesktopStartTest {
     }
 
     @Test
-    fun noneClearsAnyChosenApp() {
+    fun legacyNoneWithoutAppsBecomesPhoneLauncher() {
+        context.stored["car_desktop_start"] = DesktopStart.NONE.name
+        context.stored["car_desktop_apps_mode"] = "false"
         CarSettings.init(context)
-        CarSettings.setDesktopStart(DesktopStart.APP, "com.example/.MainActivity")
-        CarSettings.setDesktopStart(DesktopStart.NONE)
+        assertEquals(DesktopStart.SYSTEM_DEFAULT, CarSettings.desktopStart.value)
+        assertEquals(DesktopStart.SYSTEM_DEFAULT.name, context.stored["car_desktop_start"])
+    }
+
+    @Test
+    fun appsModeKeepsChosenLauncherAndReturningRestoresIt() {
+        CarSettings.init(context)
+        CarSettings.setDesktopStart(DesktopStart.APP, "com.example.launcher/com.example.launcher.Home")
+        CarSettings.useDesktopApps()
         assertEquals(DesktopStart.NONE, CarSettings.desktopStart.value)
+        assertEquals(true, CarSettings.desktopAppsMode.value)
+        assertEquals("com.example.launcher/com.example.launcher.Home", CarSettings.desktopStartApp.value)
+
+        CarSettings.useDesktopLauncher()
+        assertEquals(DesktopStart.APP, CarSettings.desktopStart.value)
+        assertEquals("com.example.launcher/com.example.launcher.Home", CarSettings.desktopStartApp.value)
+    }
+
+    @Test
+    fun choosingTheDefaultLauncherForgetsTheSavedLauncher() {
+        CarSettings.init(context)
+        CarSettings.setDesktopStart(DesktopStart.APP, "com.example.launcher/com.example.launcher.Home")
+        CarSettings.useDesktopApps()
+        CarSettings.setDesktopStart(DesktopStart.SYSTEM_DEFAULT)
         assertNull(CarSettings.desktopStartApp.value)
-        assertEquals("", context.stored["car_desktop_start_app"])
+        CarSettings.useDesktopLauncher()
+        assertEquals(DesktopStart.SYSTEM_DEFAULT, CarSettings.desktopStart.value)
+        assertNull(CarSettings.desktopStartApp.value)
     }
 
     @Test

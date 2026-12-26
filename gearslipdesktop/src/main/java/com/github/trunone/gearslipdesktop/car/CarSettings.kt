@@ -669,6 +669,12 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         }.getOrDefault(DesktopAppsLayout.SINGLE)
         desktopAppsPrimaryFlow.value = AppSettings.getString(app, KEY_DESKTOP_APPS_PRIMARY, "").ifEmpty { null }
         desktopAppsSecondaryFlow.value = AppSettings.getString(app, KEY_DESKTOP_APPS_SECONDARY, "").ifEmpty { null }
+        // "None" without Apps mode was the old blank start; the redesigned menu only has Phone
+        // launcher and Apps, so that saved state now means the phone's default launcher.
+        if (desktopStartFlow.value == DesktopStart.NONE && !desktopAppsModeFlow.value) {
+            desktopStartFlow.value = DesktopStart.SYSTEM_DEFAULT
+            AppSettings.putString(app, KEY_DESKTOP_START, DesktopStart.SYSTEM_DEFAULT.name)
+        }
         appColorsFlow.value = AppSettings.getString(app, KEY_APP_COLORS, "true") == "true"
         pipeAudioFlow.value = AppSettings.getString(app, KEY_PIPE_AUDIO, "true") == "true"
         // Until the driver sets it, on for USB audio and off for Bluetooth, where the map app's
@@ -807,15 +813,42 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
 
     /**
      * What desktop mode starts on the car display. [component] is a flattened ComponentName and is
-     * required for [DesktopStart.APP], ignored otherwise.
+     * required for [DesktopStart.APP], ignored otherwise. Switching to [DesktopStart.NONE] (Apps
+     * mode) keeps the last chosen launcher, so returning to Phone launcher restores it; choosing
+     * [DesktopStart.SYSTEM_DEFAULT] clears that saved launcher.
      */
     fun setDesktopStart(mode: DesktopStart, component: String? = null) {
-        val chosen = if (mode == DesktopStart.APP) component?.takeIf { it.isNotBlank() } else null
-        if (mode == DesktopStart.APP && chosen == null) return
-        desktopStartFlow.value = mode
-        desktopStartAppFlow.value = chosen
-        AppSettings.putString(app, KEY_DESKTOP_START, mode.name)
-        AppSettings.putString(app, KEY_DESKTOP_START_APP, chosen.orEmpty())
+        when (mode) {
+            DesktopStart.APP -> {
+                val chosen = component?.takeIf { it.isNotBlank() } ?: return
+                desktopStartFlow.value = mode
+                desktopStartAppFlow.value = chosen
+                AppSettings.putString(app, KEY_DESKTOP_START, mode.name)
+                AppSettings.putString(app, KEY_DESKTOP_START_APP, chosen)
+            }
+            DesktopStart.SYSTEM_DEFAULT -> {
+                desktopStartFlow.value = mode
+                desktopStartAppFlow.value = null
+                AppSettings.putString(app, KEY_DESKTOP_START, mode.name)
+                AppSettings.putString(app, KEY_DESKTOP_START_APP, "")
+            }
+            DesktopStart.NONE -> {
+                desktopStartFlow.value = mode
+                AppSettings.putString(app, KEY_DESKTOP_START, mode.name)
+            }
+        }
+    }
+
+    /** The redesigned launcher menu: switch the car display back to a launcher, keeping the last choice. */
+    fun useDesktopLauncher() {
+        val chosen = desktopStartAppFlow.value
+        if (chosen != null) setDesktopStart(DesktopStart.APP, chosen) else setDesktopStart(DesktopStart.SYSTEM_DEFAULT)
+    }
+
+    /** The redesigned launcher menu: switch the car display to Apps, keeping the launcher choice. */
+    fun useDesktopApps() {
+        if (!desktopAppsModeFlow.value) setDesktopAppsMode(true)
+        setDesktopStart(DesktopStart.NONE)
     }
 
     fun setDesktopAppsMode(on: Boolean) {

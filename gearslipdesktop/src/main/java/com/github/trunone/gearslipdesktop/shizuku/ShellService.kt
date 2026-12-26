@@ -1,6 +1,8 @@
 package com.github.trunone.gearslipdesktop.shizuku
 
 import android.annotation.SuppressLint
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.AttributionSource
 import android.content.Context
 import android.content.ContextWrapper
@@ -51,6 +53,35 @@ class ShellService() : IShellService.Stub() {
     }
 
     override fun run(command: String): Int = exec(command).first
+
+    /**
+     * Recent app packages, newest first, from the shell's usage access (PACKAGE_USAGE_STATS is
+     * granted to the shell), for the Choose app picker's Recent section.
+     */
+    override fun recentPackages(): List<String> {
+        val base = context ?: return emptyList()
+        return runCatching {
+            // The binder call carries Gearslip's uid, which has no usage access; read as the shell.
+            ownIdentity {
+                val usage = base.getSystemService(UsageStatsManager::class.java) ?: return@ownIdentity emptyList()
+                val now = System.currentTimeMillis()
+                val events = usage.queryEvents(now - RECENT_WINDOW_MS, now) ?: return@ownIdentity emptyList()
+                val event = UsageEvents.Event()
+                val seen = ArrayList<String>()
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(event)
+                    if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                        val pkg = event.packageName
+                        if (!pkg.isNullOrBlank()) seen.add(pkg)
+                    }
+                }
+                seen.asReversed().distinct().take(RECENT_PACKAGE_LIMIT)
+            }
+        }.getOrElse {
+            android.util.Log.e("GearslipShell", "recent apps failed", it)
+            emptyList()
+        }
+    }
 
     @SuppressLint("WrongConstant")
     override fun createDisplay(surface: Surface, width: Int, height: Int, densityDpi: Int): Int {
@@ -429,6 +460,10 @@ class ShellService() : IShellService.Stub() {
 
         /** MediaRecorder.AudioSource.REMOTE_SUBMIX, a system-only source. */
         const val REMOTE_SUBMIX = 8
+
+        /** How far back recent apps look, and how many packages come back for the picker. */
+        const val RECENT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
+        const val RECENT_PACKAGE_LIMIT = 40
 
         // DisplayManager's flags, several of them hidden: public, own content only, supports
         // touch, rotates with content, destroys its apps when released, trusted, its own display

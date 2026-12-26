@@ -35,7 +35,8 @@ data class DesktopLaunchPlan(
 /**
  * Resolves the saved desktop settings. Launcher modes win over Apps mode; Apps mode is only
  * considered with Start launcher set to None. Split with no second app falls back to one app;
- * Apps mode with no first app falls back to None.
+ * Apps mode needs a main app and otherwise falls back to the phone's default launcher, never an
+ * empty car screen.
  */
 fun planDesktopLaunch(
     start: DesktopStart,
@@ -56,7 +57,7 @@ fun planDesktopLaunch(
         } else {
             val primary = appPrimary?.takeIf { it.isNotBlank() }
             if (primary == null) {
-                DesktopLaunchPlan(DesktopLaunchMode.NONE)
+                DesktopLaunchPlan(DesktopLaunchMode.SYSTEM_DEFAULT)
             } else if (layout == DesktopAppsLayout.SPLIT) {
                 val secondary = appSecondary?.takeIf { it.isNotBlank() }
                 if (secondary != null) {

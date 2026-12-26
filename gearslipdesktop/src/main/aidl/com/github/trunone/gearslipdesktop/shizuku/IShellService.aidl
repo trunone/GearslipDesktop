@@ -63,4 +63,7 @@ interface IShellService {
 
     // Why the last startGuidance returned null, or null when it didn't.
     String guidanceError() = 13;
+
+    // Packages of apps the phone used most recently, newest first, through the shell's usage access.
+    List<String> recentPackages() = 19;
 }

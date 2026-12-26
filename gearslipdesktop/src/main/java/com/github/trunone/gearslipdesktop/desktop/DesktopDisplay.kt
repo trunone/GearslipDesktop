@@ -133,6 +133,11 @@ class DesktopDisplay(context: Context) {
         leftWidth = width / 2
         activeSlot = 0
         touchSlot = -1
+        if (plan.mode == DesktopLaunchMode.APP || plan.mode == DesktopLaunchMode.APPS_SPLIT) {
+            // These are the apps the driver just put on the car screen: newest first in the picker.
+            plan.secondary?.let { RecentApps.record(appContext, it) }
+            plan.primary?.let { RecentApps.record(appContext, it) }
+        }
         startComponents = when {
             plan.split -> listOf(plan.primary, plan.secondary)
             plan.mode == DesktopLaunchMode.APP || plan.mode == DesktopLaunchMode.LAUNCHER ->
