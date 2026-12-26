@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.lifecycle.lifecycleScope
 import android.content.res.Configuration
 import com.github.trunone.gearslipdesktop.audio.AudioCaptureService
 import com.github.trunone.gearslipdesktop.audio.CarAudio
@@ -34,11 +35,14 @@ import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.CarUi
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
+import com.github.trunone.gearslipdesktop.desktop.DesktopLaunchPlan
 import com.github.trunone.gearslipdesktop.desktop.DesktopModeFallbackScreen
 import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.desktop.desktopFallbackWarning
+import com.github.trunone.gearslipdesktop.desktop.planDesktopLaunch
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 import com.github.trunone.gearslipdesktop.stats.UsageStats
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import com.github.trunone.gearslipdesktop.ui.GearslipApp
 import com.github.trunone.gearslipdesktop.ui.GearslipTheme
@@ -61,6 +65,8 @@ class GearslipActivity : ComponentActivity(), Projection {
         const val CABLE_GRACE_MS = 6_000L
         /** How long the desktop display has to answer before the car UI is shown instead. */
         const val DESKTOP_START_TIMEOUT_MS = 20_000L
+        /** Pause after releasing the old display(s) before claiming the car Surface for a new one. */
+        const val DESKTOP_SWITCH_SETTLE_MS = 350L
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -73,8 +79,12 @@ class GearslipActivity : ComponentActivity(), Projection {
     private var screenProjector: ScreenProjector? = null
     /** The streamed launcher display, when desktop mode has taken the car's screen. */
     private var desktop: DesktopDisplay? = null
+    /** The resolved launcher/apps plan currently on the car screen, for live switching. */
+    private var activeDesktopPlan: DesktopLaunchPlan? = null
     /** Main-thread poll while desktop mode's fallback screen waits for Shizuku to become ready. */
     private var desktopRetry: Runnable? = null
+    /** Delayed start of the new desktop after the old display(s) were released for a live switch. */
+    private var pendingDesktopStart: Runnable? = null
     private var worker: Thread? = null
 
     /** The encoder's input Surface, kept so the car's picture can be switched to the mirror. */
@@ -280,6 +290,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             }
         }
         CarSettings.init(this)
+        watchDesktopStartChanges()
         CarInspection.init(this)
         // Before any car connects: CarServices only starts once the car shows Gearslip's screen,
         // and a car that waits to know the phone before it shows it would never hear (issue #43).
@@ -478,13 +489,73 @@ class GearslipActivity : ComponentActivity(), Projection {
         projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { CarUi() }
     }
 
+    private fun resolveDesktopPlan(): DesktopLaunchPlan = planDesktopLaunch(
+        start = CarSettings.desktopStart.value,
+        startApp = CarSettings.desktopStartApp.value,
+        appsMode = CarSettings.desktopAppsMode.value,
+        layout = CarSettings.desktopAppsLayout.value,
+        appPrimary = CarSettings.desktopAppsPrimary.value,
+        appSecondary = CarSettings.desktopAppsSecondary.value,
+    )
+
+    /**
+     * Launcher and Apps choices apply live while the car is connected: when the resolved plan
+     * changes and a desktop is on screen, rebuild the desktop display on the same encoder Surface.
+     * The car connection, media audio and guidance keep running.
+     */
+    private fun watchDesktopStartChanges() {
+        lifecycleScope.launch {
+            combine(
+                CarSettings.desktopStart,
+                CarSettings.desktopStartApp,
+                CarSettings.desktopAppsMode,
+                CarSettings.desktopAppsLayout,
+                CarSettings.desktopAppsPrimary,
+            ) { _, _, _, _, _ -> Unit }
+                .combine(CarSettings.desktopAppsSecondary) { _, _ -> Unit }
+                .collect {
+                    if (!CarSettings.desktopMode.value) return@collect
+                    val current = desktop ?: return@collect
+                    val active = activeDesktopPlan ?: return@collect
+                    val plan = resolveDesktopPlan()
+                    if (plan == active) return@collect
+                    val target = surface ?: return@collect
+                    if (desktop !== current) return@collect
+                    GearslipLog.i("desktop: start settings changed - switching desktop without reconnecting")
+                    stopDesktop()
+                    screenProjector?.stop()
+                    screenProjector = null
+                    // SurfaceFlinger drops the old virtual display's output connection a moment
+                    // after release; starting the new display or EGL compositor before then can
+                    // leave an EGL_BAD_SURFACE on the car's encoder Surface.
+                    val targetSurface = target
+                    val restart = Runnable {
+                        pendingDesktopStart = null
+                        if (surface === targetSurface && CarSettings.desktopMode.value &&
+                            desktop == null && screenProjector == null && !PhoneMirror.active.value
+                        ) {
+                            startDesktop(targetSurface)
+                        }
+                    }
+                    pendingDesktopStart = restart
+                    mainHandler.postDelayed(restart, DESKTOP_SWITCH_SETTLE_MS)
+                }
+        }
+    }
+
+    private fun cancelPendingDesktopStart() {
+        pendingDesktopStart?.let(mainHandler::removeCallbacks)
+        pendingDesktopStart = null
+    }
+
     /**
      * Tries the desktop display on the encoder's surface. When Shizuku isn't running and
      * allowed, a shell doesn't answer, or the launcher doesn't come up, the car screen gets the
-     * fallback warning instead — never the car UI. Without Shizuku the fallback keeps checking
+     * fallback warning instead - never the car UI. Without Shizuku the fallback keeps checking
      * and starts desktop mode by itself as soon as Shizuku is ready.
      */
-    private fun startDesktop(target: Surface) {
+    private fun startDesktop(target: Surface, plan: DesktopLaunchPlan? = null) {
+        cancelPendingDesktopStart()
         ShizukuSetup.refresh()
         val shizuku = ShizukuSetup.state.value
         if (shizuku != ShizukuSetup.State.READY) {
@@ -492,12 +563,15 @@ class GearslipActivity : ComponentActivity(), Projection {
             showDesktopFallback(target, waitingForShizuku = true)
             return
         }
+        val launchPlan = plan ?: resolveDesktopPlan()
         val display = DesktopDisplay(this)
         desktop = display
+        activeDesktopPlan = launchPlan
         val timer = Runnable {
             if (desktop === display) {
                 GearslipLog.w("desktop: the shell didn't answer in time")
                 desktop = null
+                activeDesktopPlan = null
                 CarKeys.desktopSink = null
                 display.stop()
                 desktopLaunchFailed(target)
@@ -517,12 +591,14 @@ class GearslipActivity : ComponentActivity(), Projection {
                 mainHandler.removeCallbacks(timer)
                 if (desktop === display) {
                     desktop = null
+                    activeDesktopPlan = null
                     CarKeys.desktopSink = null
                 }
                 GearslipLog.w("desktop: the launcher didn't come up")
                 desktopLaunchFailed(target)
             },
             frameRate = frameRate,
+            launchPlan = launchPlan,
         )
     }
 
@@ -656,7 +732,9 @@ class GearslipActivity : ComponentActivity(), Projection {
     /** Ends the desktop display, if any, freeing the shell's display and its encoder surface. */
     private fun stopDesktop() {
         stopDesktopRetry()
+        cancelPendingDesktopStart()
         CarKeys.desktopSink = null
+        activeDesktopPlan = null
         val display = desktop ?: return
         desktop = null
         display.stop()

@@ -117,8 +117,9 @@ class DesktopDisplay(context: Context) {
         onReady: () -> Unit,
         onFailed: () -> Unit,
         frameRate: Int = 30,
+        launchPlan: DesktopLaunchPlan? = null,
     ) {
-        val plan = planDesktopLaunch(
+        val plan = launchPlan ?: planDesktopLaunch(
             start = CarSettings.desktopStart.value,
             startApp = CarSettings.desktopStartApp.value,
             appsMode = CarSettings.desktopAppsMode.value,

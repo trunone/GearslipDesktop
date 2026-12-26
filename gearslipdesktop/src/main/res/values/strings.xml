@@ -1375,7 +1375,7 @@
     <string name="api_test_channel_label">Channel %1$d</string>
 
     <string name="desktop_start_title">Start on car screen</string>
-    <string name="desktop_start_note">What opens on the car screen when desktop mode starts. Changes apply on the next connection.</string>
+    <string name="desktop_start_note">What opens on the car screen when desktop mode starts. Changes apply right away when connected.</string>
     <string name="desktop_start_current_none">None</string>
     <string name="desktop_start_current_system">Phone\'s home screen</string>
     <string name="desktop_start_current_launcher">Launcher: %1$s</string>
@@ -1410,7 +1410,7 @@
     <string name="desktop_start_empty_apps">No apps found.</string>
 
     <string name="desktop_start_page_intro">Choose what opens on the car display when desktop mode starts.</string>
-    <string name="desktop_start_next_connection">Changes apply on the next connection.</string>
+    <string name="desktop_start_next_connection">Changes apply right away when connected.</string>
     <string name="desktop_launcher_card_title">Phone launcher</string>
     <string name="desktop_launcher_card_sub">Use your phone\'s home screen on the car display.</string>
     <string name="desktop_launcher_row_title">Launcher</string>

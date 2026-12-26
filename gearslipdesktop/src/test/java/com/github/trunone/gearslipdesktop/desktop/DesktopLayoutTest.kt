@@ -71,6 +71,31 @@ class DesktopLayoutTest {
     }
 
     @Test
+    fun resolvedPlansAreEqualWhenSwitchingDoesNotChangeTheCarScreen() {
+        val launcher = planDesktopLaunch(
+            DesktopStart.SYSTEM_DEFAULT, null, true, DesktopAppsLayout.SPLIT,
+            "com.example/.Main", "com.example.two/.Main",
+        )
+        val same = planDesktopLaunch(
+            DesktopStart.SYSTEM_DEFAULT, null, false, DesktopAppsLayout.SINGLE, null, null,
+        )
+        assertEquals(launcher, same)
+
+        // Apps before an app is chosen falls back to the same default launcher: no switch needed.
+        val appsNoApp = planDesktopLaunch(
+            DesktopStart.NONE, null, true, DesktopAppsLayout.SPLIT, null, null,
+        )
+        assertEquals(launcher, appsNoApp)
+
+        // Choosing an app changes the resolved plan, which triggers the live switch.
+        val apps = planDesktopLaunch(
+            DesktopStart.NONE, null, true, DesktopAppsLayout.SPLIT,
+            "com.example/.Main", "com.example.two/.Main",
+        )
+        assertTrue(launcher != apps)
+    }
+
+    @Test
     fun chosenLauncherReturnsHomeToIt() {
         val plan = planDesktopLaunch(
             DesktopStart.APP, "com.example.launcher/.Home", false, DesktopAppsLayout.SINGLE, null, null,
