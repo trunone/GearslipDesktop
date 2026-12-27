@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.github.trunone.gearslipdesktop.car.AppTheme
 import com.github.trunone.gearslipdesktop.car.CarApps
+import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.LauncherMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.LauncherCache
@@ -288,6 +289,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
     val browserEngine by com.github.trunone.gearslipdesktop.browser.BrowserSettings.searchEngine.collectAsState()
     val browserAdBlock by com.github.trunone.gearslipdesktop.browser.BrowserSettings.adBlock.collectAsState()
     val desktopMode by CarSettings.desktopMode.collectAsState()
+    val carMode by CarSettings.carMode.collectAsState()
 
     val opens = openChoices()
     val sizes = sizeChoices()
@@ -352,23 +354,37 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             Choice(
                 stringResource(R.string.car_screen_mode),
                 listOf(
-                    false to stringResource(R.string.car_screen_mode_car_ui),
-                    true to stringResource(R.string.car_desktop_mode),
+                    CarMode.CAR_UI to stringResource(R.string.car_screen_mode_car_ui),
+                    CarMode.DESKTOP to stringResource(R.string.car_desktop_mode),
+                    CarMode.TEST to stringResource(R.string.car_screen_mode_test),
                 ),
-                desktopMode,
-                CarSettings::setDesktopMode,
+                carMode,
+                CarSettings::setCarMode,
                 note = stringResource(R.string.car_screen_mode_note),
             )
             if (desktopMode) {
                 SettingsDivider()
                 DesktopStartRow()
                 DesktopModeShizukuWarning()
+            } else if (carMode == CarMode.TEST) {
+                SettingsDivider()
+                SettingsRow(
+                    stringResource(R.string.car_test_mode_hint_title),
+                    subtitle = stringResource(R.string.car_test_mode_hint),
+                    icon = Icons.Filled.Info,
+                )
             }
             CarGroup.entries
                 .filter { !it.isApp }
                 // Desktop mode shows the phone's own launcher, not Gearslip's car UI: only the
-                // settings that still reach it stay.
-                .filter { !desktopMode || it in DESKTOP_GROUPS }
+                // settings that still reach it stay. Test mode only needs the Connection page.
+                .filter { group ->
+                    when (carMode) {
+                        CarMode.CAR_UI -> true
+                        CarMode.DESKTOP -> group in DESKTOP_GROUPS
+                        CarMode.TEST -> group in TEST_GROUPS
+                    }
+                }
                 .forEach { group ->
                     SettingsDivider()
                     SettingsRow(
@@ -385,6 +401,9 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
 
 /** The car groups whose settings still reach the car in desktop mode. */
 private val DESKTOP_GROUPS = setOf(CarGroup.SCREEN, CarGroup.SOUND, CarGroup.CONNECTION, CarGroup.MORE)
+
+/** Test mode only needs Connection (Car API inspection) and the shared More settings. */
+private val TEST_GROUPS = setOf(CarGroup.CONNECTION, CarGroup.MORE)
 
 /** Which link Gearslip tries first, and any that are switched off. Desktop mode is wireless-only. */
 private fun connectionSummary(context: android.content.Context, desktopMode: Boolean): List<String> {
@@ -425,6 +444,7 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
         },
     ) { padding ->
         val desktopMode by CarSettings.desktopMode.collectAsState()
+        val carMode by CarSettings.carMode.collectAsState()
         Column(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp)
                 .verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -465,8 +485,8 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
                 else -> Unit
             }
             // The car's own Settings has no list of apps, and connecting is set up on the phone.
-            // Desktop mode shows the phone's launcher, so there is no car Settings to match.
-            if (!desktopMode && !group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES) Text(
+            // Desktop and Test mode don't run Gearslip's car UI, so there is no car Settings to match.
+            if (carMode == CarMode.CAR_UI && !group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES) Text(
                 stringResource(R.string.car_group_same),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -545,6 +565,7 @@ private fun GroupRows(group: CarGroup) {
     val playerLeft by CarSettings.playerLeft.collectAsState()
     val navMic by CarSettings.navMic.collectAsState()
     val desktopMode by CarSettings.desktopMode.collectAsState()
+    val carMode by CarSettings.carMode.collectAsState()
 val appColors by CarSettings.appColors.collectAsState()
     val theme by CarSettings.appTheme.collectAsState()
     val uiTheme by CarSettings.uiTheme.collectAsState()
@@ -674,7 +695,9 @@ val appColors by CarSettings.appColors.collectAsState()
         }
         CarGroup.BROWSER -> BrowserSettingsRows { WebPageRow() }
         CarGroup.MORE -> {
-            if (!desktopMode) {
+            // Cluster streaming and vehicle-data subscriptions belong to Gearslip's own car UI:
+            // desktop mode and Test mode only reach the car through their own paths.
+            if (carMode == CarMode.CAR_UI) {
                 Toggle(
                     stringResource(R.string.car_cluster_video),
                     clusterVideo,
@@ -685,7 +708,7 @@ val appColors by CarSettings.appColors.collectAsState()
             }
             Toggle(stringResource(R.string.car_experimental), experimental, CarSettings::setExperimentalFeaturesEnabled, note = stringResource(R.string.car_experimental_note))
             if (experimental) {
-                if (!desktopMode) {
+                if (carMode == CarMode.CAR_UI) {
                     SettingsDivider()
                     Toggle(
                         stringResource(R.string.car_vehicle_data),

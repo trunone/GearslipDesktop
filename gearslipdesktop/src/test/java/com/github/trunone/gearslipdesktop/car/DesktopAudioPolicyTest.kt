@@ -34,6 +34,7 @@ class DesktopAudioPolicyTest {
         assertFalse(CarSettings.shizukuAudio.value)
 
         context.stored["car_desktop_mode"] = "false"
+        context.stored.remove("car_mode")
         CarSettings.init(context)
         assertFalse(CarSettings.pipesNow)
         assertFalse(CarSettings.audioThroughShizuku())

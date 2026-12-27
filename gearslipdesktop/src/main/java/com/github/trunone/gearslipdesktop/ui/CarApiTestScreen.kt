@@ -4,6 +4,8 @@ import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +66,7 @@ import java.util.Locale
 /**
  * Live test page for one Android Auto API, opened by tapping a supported row in the Connection
  * page's Car API inspection. Every page shows that API's own kind of data and test controls;
- * sending test data needs the single Test mode switch on the Connection page.
+ * sending test data needs the car connected with Car screen set to Test mode.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -395,13 +397,20 @@ private fun AudioTestPage(api: CarApi, state: CarApiTest.UiState, snapshot: CarI
     val right = stringResource(R.string.api_test_audio_right)
     val both = stringResource(R.string.api_test_audio_both)
     val mono = stringResource(R.string.api_test_audio_mono)
+    val allMask = if (channels in 1..CarApiTest.MAX_TEST_CHANNELS) (1 shl channels) - 1 else 0
+    val toneMask = audio.toneMask
     val label = when {
-        channels == 1 -> mono
-        audio.toneMask == 1 -> left
-        audio.toneMask == 2 -> right
+        channels <= 1 -> mono
+        channels == 2 && toneMask == 1 -> left
+        channels == 2 && toneMask == 2 -> right
+        channels == 2 && toneMask == 3 -> both
+        channels > 2 && toneMask == allMask && allMask != 0 ->
+            stringResource(R.string.api_test_audio_all_channels_label)
+        channels > 2 && Integer.bitCount(toneMask) == 1 && (toneMask and allMask) != 0 ->
+            stringResource(R.string.api_test_audio_channel_label, Integer.numberOfTrailingZeros(toneMask) + 1)
         else -> both
     }
-    val toneName = if (channels == 1) channelsLabel(channels) else label
+    val toneName = if (channels <= 1) channelsLabel(channels) else label
     val progress = if (audio.toneDurationMs > 0) (audio.toneElapsedMs.toFloat() / audio.toneDurationMs).coerceIn(0f, 1f) else 0f
 
     LazyColumn(
@@ -435,7 +444,12 @@ private fun AudioTestPage(api: CarApi, state: CarApiTest.UiState, snapshot: CarI
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!audio.canPlayTone && (codecName.isNotBlank() || state.sessionActive)) {
-                    InfoLine(stringResource(R.string.api_test_audio_not_pcm))
+                    val formatOk = audio.codecType == ServiceDiscovery.CODEC_PCM && bits == 16 && sampleRate > 0
+                    if (formatOk && channels > CarApiTest.MAX_TEST_CHANNELS) {
+                        InfoLine(stringResource(R.string.api_test_audio_too_many_channels, CarApiTest.MAX_TEST_CHANNELS))
+                    } else {
+                        InfoLine(stringResource(R.string.api_test_audio_not_pcm))
+                    }
                 } else if (testMode && open && !audio.ready) {
                     InfoLine(stringResource(R.string.api_test_audio_not_ready))
                 }
@@ -454,13 +468,31 @@ private fun AudioTestPage(api: CarApi, state: CarApiTest.UiState, snapshot: CarI
                     )
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (channels == 2) {
-                            Button(onClick = { CarApiTest.playTone(api, 1) }, enabled = canPlay) { Text(left) }
-                            Button(onClick = { CarApiTest.playTone(api, 2) }, enabled = canPlay) { Text(right) }
-                            Button(onClick = { CarApiTest.playTone(api, 3) }, enabled = canPlay) { Text(both) }
-                        } else {
-                            Button(onClick = { CarApiTest.playTone(api, 1) }, enabled = canPlay) { Text(mono) }
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when {
+                            channels == 2 -> {
+                                Button(onClick = { CarApiTest.playTone(api, 1) }, enabled = canPlay) { Text(left) }
+                                Button(onClick = { CarApiTest.playTone(api, 2) }, enabled = canPlay) { Text(right) }
+                                Button(onClick = { CarApiTest.playTone(api, 3) }, enabled = canPlay) { Text(both) }
+                            }
+                            channels in 3..CarApiTest.MAX_TEST_CHANNELS -> {
+                                for (channel in 0 until channels) {
+                                    Button(
+                                        onClick = { CarApiTest.playTone(api, 1 shl channel) },
+                                        enabled = canPlay,
+                                    ) { Text(stringResource(R.string.api_test_audio_channel, channel + 1)) }
+                                }
+                                Button(onClick = { CarApiTest.playTone(api, allMask) }, enabled = canPlay) {
+                                    Text(stringResource(R.string.api_test_audio_all_channels))
+                                }
+                            }
+                            channels <= 1 -> Button(
+                                onClick = { CarApiTest.playTone(api, 1) },
+                                enabled = canPlay,
+                            ) { Text(mono) }
                         }
                     }
                 }

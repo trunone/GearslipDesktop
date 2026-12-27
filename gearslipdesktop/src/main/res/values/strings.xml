@@ -1149,6 +1149,9 @@
     <string name="car_screen_mode">Car screen</string>
     <string name="car_screen_mode_note">What the car\'s screen shows. Applies on the next connection.</string>
     <string name="car_screen_mode_car_ui">Car UI</string>
+    <string name="car_screen_mode_test">Test mode</string>
+    <string name="car_test_mode_hint_title">API test mode</string>
+    <string name="car_test_mode_hint">No Car UI or desktop is started and sound is not captured. On the phone open Car, then Connection, then Car API inspection to inspect and test the car\'s APIs.</string>
     <string name="car_desktop_shizuku_missing">Desktop mode needs the free Shizuku app. Install it, start it and allow GearslipDesktop; until then the car screen shows a warning instead of your home screen.</string>
     <string name="car_desktop_shizuku_permission">Allow GearslipDesktop to use Shizuku; until then the car screen shows a warning instead of your home screen.</string>
     <string name="desktop_fallback_title">Desktop mode couldn\'t start</string>
@@ -1213,10 +1216,11 @@
     <string name="setup_page_of">%1$d of %2$d</string>
     <string name="setup_page_cert">Certificate</string>
     <string name="setup_page_mode">Car screen</string>
-    <string name="setup_mode_body">Choose what the car\'s screen shows. You can switch it later on the phone under Car, More.</string>
+    <string name="setup_mode_body">Choose what the car\'s screen shows. You can switch it later on the phone under Car.</string>
     <string name="setup_mode_car_ui">GearslipDesktop car UI</string>
     <string name="setup_mode_car_ui_body">GearslipDesktop\'s own screen built for driving: map, music, calls, apps and voice. No Shizuku needed.</string>
     <string name="setup_mode_desktop_body">Your phone\'s own home screen and apps on the car screen. Needs Shizuku.</string>
+    <string name="setup_mode_test_body">For testing the car\'s Android Auto APIs from the phone: no Car UI or desktop, and phone sound is not captured.</string>
     <string name="setup_page_permissions">Permissions</string>
     <string name="setup_page_audio">Audio</string>
     <string name="setup_page_settings">App settings</string>
@@ -1287,10 +1291,10 @@
     <string name="status_cert_button">Certificate settings</string>
 
     <string name="api_test_test_mode">Test mode</string>
-    <string name="api_test_test_mode_on_note">Normal GearslipDesktop communication is paused on every API. The session and its channels stay open for testing.</string>
-    <string name="api_test_test_mode_off_note">Pauses normal GearslipDesktop communication on every API and keeps the channels open for testing. The car screen and audio stop until Test mode is turned off.</string>
-    <string name="api_test_test_mode_no_session">Connect to a car to turn on Test mode.</string>
-    <string name="api_test_hint_off">Test mode is off. Turn it on under Car → Connection → Car API inspection to pause normal communication and send test data.</string>
+    <string name="api_test_test_mode_on_note">Connected in Test mode. Normal car UI and desktop communication are off; test pages on the phone drive the car\'s APIs.</string>
+    <string name="api_test_test_mode_off_note">Test mode is off. Set Car screen to Test mode and reconnect to send test data.</string>
+    <string name="api_test_test_mode_no_session">Connect to a car in Test mode to test its APIs.</string>
+    <string name="api_test_hint_off">Test mode is off. Set Car screen to Test mode, then reconnect to send test data.</string>
     <string name="api_test_open">Open channel</string>
     <string name="api_test_open_failed">No active session, or no channel to open.</string>
     <string name="api_test_connected">Connected — channel %1$d</string>
@@ -1323,8 +1327,15 @@
     <string name="api_test_audio_not_pcm">Test tone needs a 16-bit PCM sink.</string>
     <string name="api_test_audio_state">Ready: %1$s · Streaming: %2$s · Focus: %3$s</string>
     <string name="api_test_audio_counts">Chunks %1$d · %2$d KB · Acks %3$d · Underflows %4$d</string>
-    <string name="api_test_audio_tone_desc">440 Hz test tone, 2 seconds, sent to the speaker channels you choose.</string>
+    <string name="api_test_audio_tone_desc">440 Hz test tone, 2 seconds, sent to the channel or channels you choose.</string>
     <string name="api_test_audio_playing_label">Tone: %1$s</string>
+    <string name="api_test_audio_channel">Ch %1$d</string>
+    <string name="api_test_audio_all_channels">All</string>
+    <string name="api_test_audio_channel_label">Channel %1$d</string>
+    <string name="api_test_audio_all_channels_label">All channels</string>
+    <string name="api_test_audio_too_many_channels">Test tone supports up to %1$d channels.</string>
+    <string name="test_mode_screen_title">API test mode</string>
+    <string name="test_mode_screen_message">Connected for Android Auto API testing. Use the phone under Car, Connection, Car API inspection.</string>
 
     <string name="api_test_mic_start">Start recording</string>
     <string name="api_test_mic_stop">Stop recording</string>

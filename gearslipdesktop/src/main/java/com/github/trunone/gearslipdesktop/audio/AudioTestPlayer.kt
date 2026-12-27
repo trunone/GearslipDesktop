@@ -31,18 +31,18 @@ class AudioTestPlayer(
     private val sampleRate = config?.sampleRate ?: 0
     private val bits = config?.bits ?: 0
     private val channels = config?.channels ?: 0
-    private val playable = codecType == ServiceDiscovery.CODEC_PCM && bits == 16 && sampleRate > 0 && channels in 1..2
+    private val playable = codecType == ServiceDiscovery.CODEC_PCM && bits == 16 && sampleRate > 0 &&
+        channels in 1..CarApiTest.MAX_TEST_CHANNELS
 
     @Volatile private var enabled = false
     @Volatile private var ready = false
     @Volatile private var configIndex = 0
     @Volatile private var maxUnacked = 4
-    @Volatile private var heldByLink = false
     @Volatile private var focusPending = false
-    @Volatile private var lastFocusAt = 0L
+    @Volatile private var focusState = 0
 
     val awaitingFocus: Boolean get() = focusPending
-    val focusRequestedAt: Long get() = lastFocusAt
+    val isTonePlaying: Boolean get() = toneThread != null
     val isReady: Boolean get() = ready
     val activeConfigIndex: Int get() = configIndex
     val activeMaxUnacked: Int get() = maxUnacked
@@ -55,20 +55,21 @@ class AudioTestPlayer(
     @Volatile private var underflows = 0
     @Volatile private var windowDisabled = false
     @Volatile private var generation = 0
-    private var toneThread: Thread? = null
+    @Volatile private var toneThread: Thread? = null
 
     /** Enters test mode on this sink. [alreadyReady] when the normal link already finished Setup/Config. */
-    fun enable(alreadyReady: Boolean, configIndex: Int, maxUnacked: Int, focusHeld: Boolean) {
+    fun enable(alreadyReady: Boolean, configIndex: Int, maxUnacked: Int) {
         enabled = true
         ready = alreadyReady
         this.configIndex = configIndex
         this.maxUnacked = maxOf(1, maxUnacked)
-        heldByLink = focusHeld
+        focusPending = false
+        focusState = 0
         CarApiTest.updateAudio(api) {
             it.copy(
                 ready = alreadyReady,
                 started = false,
-                focus = if (focusHeld) "GAIN" else null,
+                focus = null,
                 tonePlaying = false,
                 chunks = 0,
                 bytes = 0,
@@ -84,7 +85,8 @@ class AudioTestPlayer(
         enabled = false
         stopTone()
         ready = false
-        heldByLink = false
+        focusPending = false
+        focusState = 0
         CarApiTest.updateAudio(api) {
             it.copy(ready = false, started = false, focus = null, tonePlaying = false)
         }
@@ -129,19 +131,34 @@ class AudioTestPlayer(
 
     fun onFocusResponse(state: Int) {
         focusPending = false
+        focusState = state
         CarApiTest.audioFocusResponse(api, state)
-        if (state == FOCUS_LOSS || state == FOCUS_LOSS_TRANSIENT || state == FOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+        synchronized(lock) { lock.notifyAll() }
+        if (isLossState(state) && toneThread != null) {
             stopTone()
         }
     }
 
-    /** Starts a 2 second 440 Hz tone on [mask] (1 = left, 2 = right, 3 = both; mono ignores it). */
+    private val testSessionId: Long
+        get() = when (api) {
+            CarApi.MEDIA_AUDIO -> 7L
+            CarApi.GUIDANCE_AUDIO -> 8L
+            CarApi.SYSTEM_AUDIO -> 9L
+            CarApi.CALL_AUDIO -> 10L
+            else -> 7L
+        }
+
+    /** Starts a 2 second 440 Hz tone on [mask] (one bit per channel, channel 1 = bit 0). */
     fun play(mask: Int): Boolean {
         if (!enabled || !ready || !playable) return false
+        val allMask = (1 shl channels) - 1
+        val chosenMask = (if (channels == 1) 1 else mask and allMask)
+        if (chosenMask == 0) return false
+        // Let any previous tone finish its Stop/Focus release and cleanup before starting the
+        // next one, so its cleanup can never overwrite the new tone's state.
+        stopToneAndWait()
         synchronized(toneLock) {
-            stopToneLocked()
-            val previous = toneThread
-            if (previous != null) runCatching { previous.join(600) }
+            if (toneThread != null) return false
             synchronized(lock) {
                 inFlight = 0
                 acks = 0
@@ -154,18 +171,15 @@ class AudioTestPlayer(
                 generation
             }
             val totalFrames = sampleRate * TONE_SECONDS
-            val chunkFrames = maxOf(1, sampleRate / CHUNKS_PER_SECOND)
+            // Keep the Data body (8-byte timestamp plus PCM) within [MAX_CHUNK_BYTES].
+            val maxFramesBySize = ((MAX_CHUNK_BYTES - 8) / (channels * 2)).coerceAtLeast(1)
+            val chunkFrames = minOf(maxOf(1, sampleRate / CHUNKS_PER_SECOND), maxFramesBySize)
             val totalChunks = (totalFrames + chunkFrames - 1) / chunkFrames
-            val label = when {
-                channels == 1 -> "mono"
-                mask == 1 -> "left"
-                mask == 2 -> "right"
-                else -> "both"
-            }
+            val label = maskLabel(chosenMask, channels)
             CarApiTest.updateAudio(api) {
                 it.copy(
                     tonePlaying = true,
-                    toneMask = mask,
+                    toneMask = chosenMask,
                     toneFrequency = TONE_HZ,
                     toneElapsedMs = 0,
                     toneDurationMs = TONE_SECONDS * 1000L,
@@ -176,7 +190,7 @@ class AudioTestPlayer(
                 )
             }
             CarApiTest.audioLog(api, "Playing $label tone (${TONE_HZ} Hz, ${TONE_SECONDS}s)")
-            val thread = Thread({ runTone(myGen, mask, totalFrames, chunkFrames, totalChunks) }, "gearslip-audio-test")
+            val thread = Thread({ runTone(myGen, chosenMask, totalFrames, chunkFrames, totalChunks) }, "gearslip-audio-test")
             thread.isDaemon = true
             toneThread = thread
             thread.start()
@@ -184,8 +198,30 @@ class AudioTestPlayer(
         }
     }
 
+    private fun maskLabel(mask: Int, channels: Int): String = when {
+        channels <= 1 -> "mono"
+        channels == 2 && mask == 1 -> "left"
+        channels == 2 && mask == 2 -> "right"
+        channels == 2 && mask == 3 -> "both"
+        mask == (1 shl channels) - 1 -> "all channels"
+        Integer.bitCount(mask) == 1 -> "channel ${Integer.numberOfTrailingZeros(mask) + 1}"
+        else -> (0 until channels).filter { mask and (1 shl it) != 0 }.joinToString(", ", "channels ") { (it + 1).toString() }
+    }
+
     fun stopTone() {
         synchronized(toneLock) { stopToneLocked() }
+    }
+
+    /** Stops the tone and waits for its Stop/Focus release cleanup to finish. */
+    fun stopToneAndWait(waitMs: Long = 600) {
+        val thread: Thread?
+        synchronized(toneLock) {
+            thread = toneThread
+            stopToneLocked()
+        }
+        if (thread != null && thread !== Thread.currentThread()) {
+            runCatching { thread.join(waitMs) }
+        }
     }
 
     private fun stopToneLocked() {
@@ -208,18 +244,46 @@ class AudioTestPlayer(
         var startedSent = false
         var focusByMe = false
         try {
-            if (!heldByLink) {
-                val focusType = if (api == CarApi.GUIDANCE_AUDIO) FOCUS_GAIN_TRANSIENT_MAY_DUCK else FOCUS_GAIN
+            if (cancelled(myGen)) return
+            // Every test tone asks for its own focus, Media and Guidance included: the separate
+            // Test mode has no normal AudioLink holding a claim on the car's speakers.
+            val focusType = if (api == CarApi.GUIDANCE_AUDIO) FOCUS_GAIN_TRANSIENT_MAY_DUCK else FOCUS_GAIN
+            synchronized(lock) {
+                focusState = 0
                 focusPending = true
-                lastFocusAt = System.currentTimeMillis()
-                sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, focusType.toLong()))
+            }
+            sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, focusType.toLong()))
+            CarApiTest.audioFocusRequest(api, focusType)
+            val deadline = System.currentTimeMillis() + FOCUS_WAIT_MS
+            var answered = false
+            var state = 0
+            synchronized(lock) {
+                while (focusPending && !cancelled(myGen)) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    lock.wait(left)
+                }
+                answered = !focusPending
+                state = focusState
+            }
+            if (cancelled(myGen)) return
+            if (answered) {
+                if (!isGrantState(state)) {
+                    focusPending = false
+                    CarApiTest.audioLog(api, "Tone not played - focus ${focusStateName(state)}")
+                    return
+                }
                 focusByMe = true
-                CarApiTest.audioFocusRequest(api, focusType)
+            } else {
+                // Some cars never answer focus requests, as with normal media; play anyway.
+                focusPending = false
+                focusByMe = true
+                CarApiTest.audioLog(api, "No focus answer after ${FOCUS_WAIT_MS}ms - playing anyway")
             }
             if (cancelled(myGen)) return
             sendOnChannel(
                 MSG_START,
-                Protobuf.varintField(1, TEST_SESSION_ID.toLong()) + Protobuf.varintField(2, configIndex.toLong()),
+                Protobuf.varintField(1, testSessionId) + Protobuf.varintField(2, configIndex.toLong()),
             )
             startedSent = true
             CarApiTest.updateAudio(api) { it.copy(started = true) }
@@ -243,7 +307,7 @@ class AudioTestPlayer(
                 CarApiTest.updateAudio(api) {
                     it.copy(
                         chunks = i + 1,
-                        bytes = (i + 1).toLong() * chunkFrames * bytesPerFrame,
+                        bytes = (frameStart + frames).toLong() * bytesPerFrame,
                         acks = acks,
                         underflows = underflows,
                         toneElapsedMs = elapsed,
@@ -256,17 +320,13 @@ class AudioTestPlayer(
             log.w("tone failed: ${e.message}")
             CarApiTest.audioLog(api, "Tone failed: ${e.message}")
         } finally {
-            if (startedSent) {
-                runCatching {
-                    sendOnChannel(MSG_STOP, Protobuf.varintField(1, TEST_SESSION_ID.toLong()))
-                    if (focusByMe) {
-                        lastFocusAt = System.currentTimeMillis()
-                        sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, FOCUS_RELEASE.toLong()))
-                        CarApiTest.audioFocusRequest(api, FOCUS_RELEASE)
-                    }
-                }
+            if (startedSent) runCatching { sendOnChannel(MSG_STOP, Protobuf.varintField(1, testSessionId)) }
+            if (focusByMe) runCatching {
+                sendControl(MSG_FOCUS_REQUEST, Protobuf.varintField(1, FOCUS_RELEASE.toLong()))
+                CarApiTest.audioFocusRequest(api, FOCUS_RELEASE)
             }
             focusPending = false
+            focusState = 0
             synchronized(lock) {
                 inFlight = 0
                 lock.notifyAll()
@@ -325,8 +385,9 @@ class AudioTestPlayer(
         private const val AMPLITUDE = 0.35
 
         /**
-         * PCM frames [startFrame] until [startFrame] + [frames] of a sine test tone. [mask] picks
-         * the speaker channels of a stereo sink: 1 left, 2 right, 3 both. Mono ignores it.
+         * PCM frames [startFrame] until [startFrame] + [frames] of a sine test tone. [mask] has
+         * one bit per channel of the sink: bit 0 channel 1, bit 1 channel 2, and so on. Mono puts
+         * the tone on its only channel whatever the mask; stereo masks 1/2/3 stay left/right/both.
          */
         internal fun tonePcm(
             startFrame: Int,
@@ -344,22 +405,18 @@ class AudioTestPlayer(
                 val sample = (sin(2.0 * PI * frequency * t) * amplitude * Short.MAX_VALUE).roundToInt().toShort()
                 val lo = (sample.toInt() and 0xFF).toByte()
                 val hi = ((sample.toInt() shr 8) and 0xFF).toByte()
-                if (channels == 1) {
-                    pcm[offset++] = lo
-                    pcm[offset++] = hi
-                } else {
-                    val left = mask == 1 || mask == 3
-                    val right = mask == 2 || mask == 3
-                    pcm[offset++] = if (left) lo else 0
-                    pcm[offset++] = if (left) hi else 0
-                    pcm[offset++] = if (right) lo else 0
-                    pcm[offset++] = if (right) hi else 0
+                for (channel in 0 until channels) {
+                    val on = channels == 1 || (mask and (1 shl channel)) != 0
+                    pcm[offset++] = if (on) lo else 0
+                    pcm[offset++] = if (on) hi else 0
                 }
             }
             return pcm
         }
-        private const val TEST_SESSION_ID = 7
         private const val WINDOW_STALL_MS = 600L
+        private const val FOCUS_WAIT_MS = 600L
+        /** Keeps one Data message within 16 KB even with 8 or 16 channels at 48 kHz. */
+        private const val MAX_CHUNK_BYTES = 16 * 1024
         private const val MSG_CHANNEL_OPEN_RESPONSE = 8
         private const val MSG_DATA = 0
         private const val MSG_FOCUS_REQUEST = 18
@@ -372,8 +429,19 @@ class AudioTestPlayer(
         private const val FOCUS_GAIN = 1
         private const val FOCUS_GAIN_TRANSIENT_MAY_DUCK = 3
         private const val FOCUS_RELEASE = 4
-        private const val FOCUS_LOSS = 3
-        private const val FOCUS_LOSS_TRANSIENT = 4
-        private const val FOCUS_LOSS_TRANSIENT_CAN_DUCK = 5
+
+        // AudioFocusResponse states (different numbering from the request types above).
+        private fun isGrantState(state: Int): Boolean = state == 1 || state == 2 || state == 6 || state == 7
+        private fun isLossState(state: Int): Boolean = state == 3 || state == 4 || state == 5
+        private fun focusStateName(state: Int): String = when (state) {
+            1 -> "GAIN"
+            2 -> "GAIN_TRANSIENT"
+            3 -> "LOSS"
+            4 -> "LOSS_TRANSIENT_CAN_DUCK"
+            5 -> "LOSS_TRANSIENT"
+            6 -> "GAIN_MEDIA_ONLY"
+            7 -> "GAIN_TRANSIENT_GUIDANCE_ONLY"
+            else -> "state $state"
+        }
     }
 }

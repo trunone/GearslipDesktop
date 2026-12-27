@@ -36,6 +36,9 @@ enum class CarApi(@param:StringRes val titleRes: Int) {
  */
 object CarApiTest {
 
+    /** Most channels a PCM audio test tone supports (one bit per channel in the tone mask). */
+    const val MAX_TEST_CHANNELS = 16
+
     // --- Input -------------------------------------------------------------------------------
 
     data class TouchPointView(val id: Int, val rawX: Int, val rawY: Int, val frameX: Int, val frameY: Int)
@@ -96,7 +99,8 @@ object CarApiTest {
         val log: List<String> = emptyList(),
     ) {
         val canPlayTone: Boolean
-            get() = codecType == ServiceDiscovery.CODEC_PCM && bits == 16 && sampleRate > 0 && channels in 1..2
+            get() = codecType == ServiceDiscovery.CODEC_PCM && bits == 16 && sampleRate > 0 &&
+                channels in 1..MAX_TEST_CHANNELS
     }
 
     // --- Microphone --------------------------------------------------------------------------
@@ -943,9 +947,10 @@ object CarApiTest {
         1 -> "GAIN"
         2 -> "GAIN_TRANSIENT"
         3 -> "LOSS"
-        4 -> "LOSS_TRANSIENT"
-        5 -> "LOSS_TRANSIENT_CAN_DUCK"
+        4 -> "LOSS_TRANSIENT_CAN_DUCK"
+        5 -> "LOSS_TRANSIENT"
         6 -> "GAIN_MEDIA_ONLY"
+        7 -> "GAIN_TRANSIENT_GUIDANCE_ONLY"
         else -> "state $state"
     }
 

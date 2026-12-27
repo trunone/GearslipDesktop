@@ -31,6 +31,7 @@ import com.github.trunone.gearslipdesktop.mirror.PhoneMirror
 import com.github.trunone.gearslipdesktop.mirror.TouchRelayService
 import com.github.trunone.gearslipdesktop.car.CarEnvironment
 import com.github.trunone.gearslipdesktop.car.CarKeys
+import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.CarUi
 import com.github.trunone.gearslipdesktop.car.Prefetch
@@ -44,6 +45,7 @@ import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 import com.github.trunone.gearslipdesktop.stats.UsageStats
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import com.github.trunone.gearslipdesktop.ui.ApiTestModeScreen
 import com.github.trunone.gearslipdesktop.ui.GearslipApp
 import com.github.trunone.gearslipdesktop.ui.GearslipTheme
 import java.io.FileInputStream
@@ -480,13 +482,23 @@ class GearslipActivity : ComponentActivity(), Projection {
         val target = surface ?: return
         if (screenProjector != null || desktop != null) return
         stopDesktopRetry()
-        if (CarSettings.desktopMode.value) startDesktop(target) else startCarUi(target)
+        when (CarSettings.carMode.value) {
+            CarMode.DESKTOP -> startDesktop(target)
+            CarMode.TEST -> startTestModeUi(target)
+            CarMode.CAR_UI -> startCarUi(target)
+        }
     }
 
     private fun startCarUi(target: Surface) {
         val projector = ScreenProjector(this).also { screenProjector = it }
         // The frame's density, not frameDensity: that stays the car's own, for the phone mirror.
         projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { CarUi() }
+    }
+
+    /** Test mode's dummy car screen: keeps video focus and the session alive while the phone tests APIs. */
+    private fun startTestModeUi(target: Surface) {
+        val projector = ScreenProjector(this).also { screenProjector = it }
+        projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { ApiTestModeScreen() }
     }
 
     private fun resolveDesktopPlan(): DesktopLaunchPlan = planDesktopLaunch(
@@ -1004,6 +1016,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             vehicleProfileFor = { info -> VehicleProfiles.find(VehicleProfiles.load(this), info) },
             phoneIcons = { PhoneIcons.pngs(this) },
             onServiceDiscovery = { CarInspection.record(applicationContext, it, wireless = false) },
+            standaloneTestMode = CarSettings.testMode.value,
         )
         this.runner = runner
         worker = Thread { runner.run() }.apply { name = "gearslip"; start() }
@@ -1029,6 +1042,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             wireless = true,
             phoneIcons = { PhoneIcons.pngs(this) },
             onServiceDiscovery = { CarInspection.record(applicationContext, it, wireless = true) },
+            standaloneTestMode = CarSettings.testMode.value,
         )
         this.runner = runner
         worker = Thread { runner.run() }.apply { name = "gearslip"; start() }
@@ -1085,6 +1099,11 @@ class GearslipActivity : ComponentActivity(), Projection {
     private fun stepAside() {
         stepAsideOnVideo = false
         if (offerBluetooth.value || micBlockedNotice.value || approvingCar != null) return
+        // Test mode is driven from the phone's API test pages, so Gearslip stays in front there.
+        if (CarSettings.carMode.value == CarMode.TEST) {
+            GearslipLog.i("test mode - keeping GearslipDesktop on the phone for the API test pages")
+            return
+        }
         GearslipLog.i("the car's screen is up - moving GearslipDesktop off the phone's screen")
         moveTaskToBack(true)
     }

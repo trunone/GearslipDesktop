@@ -96,15 +96,20 @@ fun CarPreviewScreen(onBack: () -> Unit) {
     // With desktop mode on, the car gets the streamed launcher display instead of the car UI, so
     // the preview shows that (see [DesktopPreviewFrame]) rather than a car UI the car won't get.
     val desktopMode by com.github.trunone.gearslipdesktop.car.CarSettings.desktopMode.collectAsStateWithLifecycle()
+    val testMode by com.github.trunone.gearslipdesktop.car.CarSettings.testMode.collectAsStateWithLifecycle()
 
     // Held here, not in the frame, so turning the phone between the two layouts keeps the car UI running.
-    val projector = if (launcher || desktopMode) null else rememberCarProjector(width, height, density, "gearslip-preview") {
+    val projector = if (launcher || desktopMode || testMode) null else rememberCarProjector(width, height, density, "gearslip-preview") {
         CompositionLocalProvider(com.github.trunone.gearslipdesktop.car.LocalCarPreview provides true) { CarUi() }
     }
 
     // The frame is drawn the same way in both layouts; only what surrounds it differs.
     val frameContent: @Composable (Modifier) -> Unit = { modifier ->
         when {
+            testMode -> Box(
+                modifier.background(Color.Black).aspectRatio(width.toFloat() / height),
+                contentAlignment = Alignment.Center,
+            ) { ApiTestModeScreen() }
             launcher -> Text(stringResource(R.string.preview_is_home), modifier)
             desktopMode -> DesktopPreviewFrame(width, height, density, modifier.aspectRatio(width.toFloat() / height))
             projector == null -> Text(stringResource(R.string.preview_is_home), modifier)
@@ -129,8 +134,13 @@ fun CarPreviewScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(vertical = 12.dp),
             )
             val shownDensity = if (desktopMode) desktopDisplayDensity(density) else density
+            val touchesGoTo = when {
+                desktopMode -> "the desktop"
+                testMode -> "the test screen"
+                else -> "the car UI"
+            }
             Text(
-                "${width}x$height @ ${shownDensity}dpi - touches go to ${if (desktopMode) "the desktop" else "the car UI"}",
+                "${width}x$height @ ${shownDensity}dpi - touches go to $touchesGoTo",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

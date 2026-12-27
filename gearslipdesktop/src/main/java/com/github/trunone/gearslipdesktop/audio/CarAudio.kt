@@ -1,6 +1,7 @@
 package com.github.trunone.gearslipdesktop.audio
 
 import com.github.trunone.gearslipdesktop.GearslipLog
+import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -178,7 +179,10 @@ object CarAudio {
         if (appContext == null) return
         main.post {
             release()
-            if (CarSettings.desktopMode.value || CarSettings.pipeAudio.value) request()
+            val mode = CarSettings.carMode.value
+            if (mode == CarMode.DESKTOP || (mode == CarMode.CAR_UI && CarSettings.pipeAudio.value)) {
+                request()
+            }
         }
     }
 

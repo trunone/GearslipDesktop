@@ -126,4 +126,61 @@ class CarApiTestTest {
         assertEquals(200, mono.size)
         assertTrue(mono.any { it.toInt() != 0 })
     }
+
+    @Test
+    fun tonePcmSupportsMoreThanTwoChannels() {
+        fun sampleAt(pcm: ByteArray, frame: Int, channel: Int, channels: Int): Int {
+            val at = (frame * channels + channel) * 2
+            return (pcm[at].toInt() and 0xFF) or (pcm[at + 1].toInt() shl 8)
+        }
+
+        // 4 channels, only channel 3 (bit 2 = 4): channels 1, 2 and 4 are silent.
+        val four = AudioTestPlayer.tonePcm(0, 200, 48_000, 4, 1 shl 2)
+        assertEquals(200 * 4 * 2, four.size)
+        var channel3Heard = false
+        for (f in 0 until 200) {
+            assertEquals(0, sampleAt(four, f, 0, 4))
+            assertEquals(0, sampleAt(four, f, 1, 4))
+            if (sampleAt(four, f, 2, 4) != 0) channel3Heard = true
+            assertEquals(0, sampleAt(four, f, 3, 4))
+        }
+        assertTrue(channel3Heard)
+
+        // 6 channels, every channel selected: each channel carries the same sample.
+        val six = AudioTestPlayer.tonePcm(0, 100, 48_000, 6, (1 shl 6) - 1)
+        assertEquals(100 * 6 * 2, six.size)
+        var sixHeard = false
+        for (f in 0 until 100) {
+            val first = sampleAt(six, f, 0, 6)
+            if (first != 0) sixHeard = true
+            for (c in 1 until 6) assertEquals(first, sampleAt(six, f, c, 6))
+        }
+        assertTrue(sixHeard)
+
+        // 8 channels, only the last channel (bit 7 = 128).
+        val eight = AudioTestPlayer.tonePcm(0, 100, 48_000, 8, 1 shl 7)
+        assertEquals(100 * 8 * 2, eight.size)
+        var lastHeard = false
+        for (f in 0 until 100) {
+            for (c in 0 until 7) assertEquals(0, sampleAt(eight, f, c, 8))
+            if (sampleAt(eight, f, 7, 8) != 0) lastHeard = true
+        }
+        assertTrue(lastHeard)
+    }
+
+    @Test
+    fun audioToneAcceptsMoreThanTwoChannelsUpToTheCap() {
+        fun state(channels: Int) = CarApiTest.AudioState(
+            CarApi.MEDIA_AUDIO,
+            codecType = ServiceDiscovery.CODEC_PCM,
+            sampleRate = 48_000,
+            bits = 16,
+            channels = channels,
+        )
+        for (channels in listOf(1, 2, 4, 6, 8, 16)) {
+            assertTrue("$channels channels should be playable", state(channels).canPlayTone)
+        }
+        assertFalse(state(0).canPlayTone)
+        assertFalse(state(CarApiTest.MAX_TEST_CHANNELS + 1).canPlayTone)
+    }
 }

@@ -10,7 +10,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,8 +31,8 @@ import java.util.Date
 /**
  * The Connection page's inspection card: which Android Auto services and channels the last
  * connected car's head unit advertised, so a driver can see at a glance what it supports.
- * Supported rows open a test page for that API, and the single Test mode switch at the top
- * pauses normal communication on every API while keeping the session and channels open.
+ * Supported rows open a test page for that API; connecting with Car screen set to Test mode
+ * keeps the session and all offered channels open for those pages to drive.
  */
 @Composable
 internal fun CarInspectionSection(onOpenApiTest: (CarApi) -> Unit = {}) {
@@ -44,9 +43,6 @@ internal fun CarInspectionSection(onOpenApiTest: (CarApi) -> Unit = {}) {
     SettingsSection(stringResource(R.string.inspect_title), footer = stringResource(R.string.inspect_footer)) {
         SettingsRow(
             stringResource(R.string.api_test_test_mode),
-            modifier = if (apiState.sessionActive) {
-                Modifier.clickable { CarApiTest.setTestMode(!apiState.testMode) }
-            } else Modifier,
             subtitle = when {
                 !apiState.sessionActive -> stringResource(R.string.api_test_test_mode_no_session)
                 apiState.testMode -> stringResource(R.string.api_test_test_mode_on_note)
@@ -54,7 +50,6 @@ internal fun CarInspectionSection(onOpenApiTest: (CarApi) -> Unit = {}) {
             },
             icon = Icons.Filled.Build,
             tint = if (apiState.testMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            trailing = { Switch(checked = apiState.testMode, onCheckedChange = null, enabled = apiState.sessionActive) },
         )
         val s = snapshot
         if (s == null) {

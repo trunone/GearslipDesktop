@@ -70,6 +70,7 @@ import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.CertProvider
 import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.call.CarCalls
+import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.host.AndroidAuto
@@ -302,12 +303,13 @@ internal fun PageBar(c: IntroColors, current: Int, count: Int) {
 }
 
 /**
- * Which screen the car gets: Gearslip's own car UI, or desktop mode streaming the phone's
- * launcher. Choosing one saves it at once and the rest of setup only asks for that mode's needs.
+ * Which screen the car gets: Gearslip's own car UI, desktop mode streaming the phone's
+ * launcher, or Test mode for driving the car's APIs from the phone. Choosing one saves it at
+ * once and the rest of setup only asks for that mode's needs.
  */
 @Composable
 private fun ModePage() {
-    val desktop by CarSettings.desktopMode.collectAsState()
+    val carMode by CarSettings.carMode.collectAsState()
     Text(
         stringResource(R.string.setup_mode_body),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -317,14 +319,19 @@ private fun ModePage() {
     AudioCard(
         stringResource(R.string.setup_mode_car_ui), null,
         stringResource(R.string.setup_mode_car_ui_body),
-        selected = !desktop,
-    ) { CarSettings.setDesktopMode(false) }
+        selected = carMode == CarMode.CAR_UI,
+    ) { CarSettings.setCarMode(CarMode.CAR_UI) }
     AudioCard(
         stringResource(R.string.car_desktop_mode), null,
         stringResource(R.string.setup_mode_desktop_body),
-        selected = desktop,
-    ) { CarSettings.setDesktopMode(true) }
-    if (desktop) DesktopModeShizukuWarning()
+        selected = carMode == CarMode.DESKTOP,
+    ) { CarSettings.setCarMode(CarMode.DESKTOP) }
+    AudioCard(
+        stringResource(R.string.car_screen_mode_test), null,
+        stringResource(R.string.setup_mode_test_body),
+        selected = carMode == CarMode.TEST,
+    ) { CarSettings.setCarMode(CarMode.TEST) }
+    if (carMode == CarMode.DESKTOP) DesktopModeShizukuWarning()
 }
 
 /** The certificate, and Android Auto out of the way: what a car needs to talk to Gearslip at all. */

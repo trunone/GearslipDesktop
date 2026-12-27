@@ -67,6 +67,9 @@ enum class DesktopStart { NONE, SYSTEM_DEFAULT, APP }
 /** How Apps mode lays out chosen apps: one full screen, or two side by side. */
 enum class DesktopAppsLayout { SINGLE, SPLIT }
 
+/** What a car connection is for: Gearslip's own Car UI, the phone desktop, or API testing only. */
+enum class CarMode { CAR_UI, DESKTOP, TEST }
+
 /**
  * Settings changed from the car screen itself. Held as flows so the car UI reacts the moment a
  * button is tapped, and persisted through [AppSettings] so they survive the next connection.
@@ -95,6 +98,7 @@ private const val KEY_LOCATION_WARNING = "car_location_warning"
     private const val KEY_PLAYER_LEFT = "car_player_left"
     private const val KEY_NAV_MIC = "car_nav_mic"
     private const val KEY_DESKTOP_MODE = "car_desktop_mode"
+    private const val KEY_CAR_MODE = "car_mode"
     private const val KEY_DESKTOP_START = "car_desktop_start"
     private const val KEY_DESKTOP_START_APP = "car_desktop_start_app"
     private const val KEY_DESKTOP_APPS_MODE = "car_desktop_apps_mode"
@@ -163,7 +167,9 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     private val playerTitleFlow = MutableStateFlow(false)
     private val playerLeftFlow = MutableStateFlow(false)
     private val navMicFlow = MutableStateFlow(true)
+    private val carModeFlow = MutableStateFlow(CarMode.DESKTOP)
     private val desktopModeFlow = MutableStateFlow(true)
+    private val testModeFlow = MutableStateFlow(false)
     private val desktopStartFlow = MutableStateFlow(DesktopStart.SYSTEM_DEFAULT)
     private val desktopStartAppFlow = MutableStateFlow<String?>(null)
     private val desktopAppsModeFlow = MutableStateFlow(false)
@@ -341,7 +347,11 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         audioRouteFor(desktopModeFlow.value, pipeAudioFlow.value, shizukuAudioFlow.value)
 
     /** Whether Shizuku records the phone's media and navigation output right now. */
-    fun audioThroughShizuku(): Boolean = desktopModeFlow.value || shizukuAudioFlow.value
+    fun audioThroughShizuku(): Boolean = when (carModeFlow.value) {
+        CarMode.DESKTOP -> true
+        CarMode.TEST -> false
+        CarMode.CAR_UI -> shizukuAudioFlow.value
+    }
 
     /** The hashed key of the car connected now, for its remembered sound choice. Null with none, or no address. */
     private var currentCar: String? = null
@@ -432,13 +442,18 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     /** The assistant's mic button in the nav bar. Off hides only the button: the car's voice key still works. */
     val navMic: StateFlow<Boolean> = navMicFlow
 
+    /** What the car connection is for: [CarMode.CAR_UI], [CarMode.DESKTOP] or [CarMode.TEST]. */
+    val carMode: StateFlow<CarMode> = carModeFlow
+
     /**
-     * Instead of Gearslip's car UI, the car screen streams a display of its own running the
-     * phone's default launcher, with touch, keys and sound as usual. Needs Shizuku: the shell
-     * makes the display and starts the launcher on it. On by default; without Shizuku the car
-     * keeps Gearslip's own car UI.
+     * True in [CarMode.DESKTOP]: instead of Gearslip's car UI, the car screen streams a display
+     * of its own running the phone's default launcher, with touch, keys and sound as usual.
+     * Needs Shizuku: the shell makes the display and starts the launcher on it.
      */
     val desktopMode: StateFlow<Boolean> = desktopModeFlow
+
+    /** True in [CarMode.TEST]: the connection is only for the Car API inspection/test pages. */
+    val testMode: StateFlow<Boolean> = testModeFlow
 
     /** What desktop mode starts on the car display: nothing, the system home, or a chosen component. */
     val desktopStart: StateFlow<DesktopStart> = desktopStartFlow
@@ -518,7 +533,11 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     val thisCarPipes: StateFlow<Boolean> = thisCarPipesFlow
 
     /** Whether music goes through Gearslip in this car: the driver's choice, what the car needs, or desktop mode. */
-    val pipesNow: Boolean get() = desktopModeFlow.value || pipeAudioFlow.value || thisCarPipesFlow.value
+    val pipesNow: Boolean get() = when (carModeFlow.value) {
+        CarMode.DESKTOP -> true
+        CarMode.TEST -> false
+        CarMode.CAR_UI -> pipeAudioFlow.value || thisCarPipesFlow.value
+    }
 
     /** A car connected: whether it's one that needs music through Gearslip. Null for none known. */
     fun carConnected(carAddress: String?) {
@@ -526,7 +545,7 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         currentCar = carAddress?.let(::carKey)
         // A car with its own sound choice gets it back; any other keeps the current one.
         // Desktop mode ignores per-car choices and keeps the driver's Car UI choice untouched.
-        if (!desktopModeFlow.value) {
+        if (carModeFlow.value == CarMode.CAR_UI) {
             currentCar?.let { carRoutes()[it] }
                 ?.let { saved -> runCatching { AudioRoute.valueOf(saved) }.getOrNull() }
                 ?.let { route ->
@@ -658,7 +677,16 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         playerTitleFlow.value = AppSettings.getString(app, KEY_PLAYER_TITLE, "false") == "true"
         playerLeftFlow.value = AppSettings.getString(app, KEY_PLAYER_LEFT, "false") == "true"
         navMicFlow.value = AppSettings.getString(app, KEY_NAV_MIC, "true") == "true"
-        desktopModeFlow.value = AppSettings.getString(app, KEY_DESKTOP_MODE, "true") == "true"
+        val savedCarMode = runCatching { CarMode.valueOf(AppSettings.getString(app, KEY_CAR_MODE, "")) }.getOrNull()
+        val migratedMode = savedCarMode ?: if (AppSettings.getString(app, KEY_DESKTOP_MODE, "true") == "true") {
+            CarMode.DESKTOP
+        } else {
+            CarMode.CAR_UI
+        }
+        carModeFlow.value = migratedMode
+        desktopModeFlow.value = migratedMode == CarMode.DESKTOP
+        testModeFlow.value = migratedMode == CarMode.TEST
+        if (savedCarMode == null) AppSettings.putString(app, KEY_CAR_MODE, migratedMode.name)
         desktopStartFlow.value = runCatching {
             DesktopStart.valueOf(AppSettings.getString(app, KEY_DESKTOP_START, DesktopStart.SYSTEM_DEFAULT.name))
         }.getOrDefault(DesktopStart.SYSTEM_DEFAULT)
@@ -803,12 +831,22 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         AppSettings.putString(app, KEY_NAV_MIC, on.toString())
     }
 
-    fun setDesktopMode(on: Boolean) {
-        desktopModeFlow.value = on
-        AppSettings.putString(app, KEY_DESKTOP_MODE, on.toString())
+    /** Switches what the next car connection is for; see [CarMode]. */
+    fun setCarMode(mode: CarMode) {
+        if (carModeFlow.value == mode) return
+        carModeFlow.value = mode
+        desktopModeFlow.value = mode == CarMode.DESKTOP
+        testModeFlow.value = mode == CarMode.TEST
+        AppSettings.putString(app, KEY_CAR_MODE, mode.name)
+        AppSettings.putString(app, KEY_DESKTOP_MODE, (mode == CarMode.DESKTOP).toString())
         com.github.trunone.gearslipdesktop.audio.CarAudio.onDesktopModeChanged()
         // Desktop mode is wireless-only: disable or restore the USB accessory alias right away.
         runCatching { AppSettings.applyGearslipEnabled(app) }
+    }
+
+    /** Old two-way switch kept for callers that only know Car UI vs Desktop mode. */
+    fun setDesktopMode(on: Boolean) {
+        setCarMode(if (on) CarMode.DESKTOP else CarMode.CAR_UI)
     }
 
     /**
@@ -895,18 +933,28 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
             AppSettings.putString(app, KEY_AUDIO_CARS, "")
             thisCarPipesFlow.value = false
         }
-        // Desktop mode keeps Shizuku audio regardless of this saved Car UI preference.
-        if (!desktopModeFlow.value) {
-            if (pipeAudioFlow.value == on) return
-            pipeAudioFlow.value = on
-            if (AppSettings.getString(app, KEY_SPEAK_DIRECTIONS, "") == "") speakDirectionsFlow.value = on
-            if (on) CarAudio.request() else CarAudio.release()
-        } else {
-            if (pipeAudioFlow.value != on) {
+        // Only Car UI applies this saved preference live. Desktop mode keeps its fixed Shizuku
+        // route and Test mode captures no phone sound, so both just save it for later.
+        when (carModeFlow.value) {
+            CarMode.CAR_UI -> {
+                if (pipeAudioFlow.value == on) return
                 pipeAudioFlow.value = on
                 if (AppSettings.getString(app, KEY_SPEAK_DIRECTIONS, "") == "") speakDirectionsFlow.value = on
+                if (on) CarAudio.request() else CarAudio.release()
             }
-            if (on) CarAudio.request()
+            CarMode.DESKTOP -> {
+                if (pipeAudioFlow.value != on) {
+                    pipeAudioFlow.value = on
+                    if (AppSettings.getString(app, KEY_SPEAK_DIRECTIONS, "") == "") speakDirectionsFlow.value = on
+                }
+                if (on) CarAudio.request()
+            }
+            CarMode.TEST -> {
+                if (pipeAudioFlow.value != on) {
+                    pipeAudioFlow.value = on
+                    if (AppSettings.getString(app, KEY_SPEAK_DIRECTIONS, "") == "") speakDirectionsFlow.value = on
+                }
+            }
         }
     }
 
