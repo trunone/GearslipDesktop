@@ -317,8 +317,6 @@ object CarSettings {
         AppSettings.putString(app, KEY_CAR_MODE, mode.name)
         AppSettings.putString(app, KEY_DESKTOP_MODE, (mode == CarMode.DESKTOP).toString())
         com.github.trunone.gearslipdesktop.audio.CarAudio.onDesktopModeChanged()
-        // Desktop mode is wireless-only: disable or restore the USB accessory alias right away.
-        runCatching { AppSettings.applyGearslipEnabled(app) }
     }
 
     /** Convenience switch for callers that only know Dashboard vs Desktop mode. */

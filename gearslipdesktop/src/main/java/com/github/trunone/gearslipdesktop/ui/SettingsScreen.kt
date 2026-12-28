@@ -77,7 +77,6 @@ import com.github.trunone.gearslipdesktop.AppSettings
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.CertProvider
 import com.github.trunone.gearslipdesktop.SessionStatus
-import com.github.trunone.gearslipdesktop.car.CarSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
@@ -191,27 +190,20 @@ internal fun AboutSection(onReplayTutorial: () -> Unit) {
 @Composable
 internal fun ConnectionRows() {
     val context = LocalContext.current
-    val desktop by CarSettings.desktopMode.collectAsState()
     var enabled by remember { mutableStateOf(AppSettings.gearslipEnabled(context)) }
-    run {
-        SettingsRow(
-            stringResource(R.string.settings_use_in_car),
-            Modifier.toggleable(enabled, role = Role.Switch) {
-                enabled = it
-                AppSettings.setGearslipEnabled(context, it)
-            },
-            subtitle = stringResource(
-                when {
-                    !enabled -> R.string.settings_use_in_car_off
-                    desktop -> R.string.settings_use_in_car_on_desktop
-                    else -> R.string.settings_use_in_car_on
-                },
-            ),
-            icon = Icons.Filled.Settings,
-            trailing = { Switch(checked = enabled, onCheckedChange = null) },
-        )
-        ConnectionOrderRows(desktop)
-    }
+    SettingsRow(
+        stringResource(R.string.settings_use_in_car),
+        Modifier.toggleable(enabled, role = Role.Switch) {
+            enabled = it
+            AppSettings.setGearslipEnabled(context, it)
+        },
+        subtitle = stringResource(
+            if (!enabled) R.string.settings_use_in_car_off else R.string.settings_use_in_car_on,
+        ),
+        icon = Icons.Filled.Settings,
+        trailing = { Switch(checked = enabled, onCheckedChange = null) },
+    )
+    ConnectionOrderRows()
 }
 
 /**
@@ -219,30 +211,9 @@ internal fun ConnectionRows() {
  * down, and each has its own switch. Wireless off keeps Gearslip from fighting the car's Bluetooth.
  */
 @Composable
-private fun ConnectionOrderRows(desktop: Boolean) {
+private fun ConnectionOrderRows() {
     val context = LocalContext.current
     var wireless by remember { mutableStateOf(AppSettings.wirelessAutoConnect(context)) }
-    if (desktop) {
-        // Desktop mode connects wirelessly only; the cable switch and order stay saved for Dashboard/Test.
-        Text(
-            stringResource(R.string.settings_desktop_wireless_only),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-        )
-        SettingsRow(
-            stringResource(R.string.settings_wireless_auto),
-            Modifier.toggleable(wireless, role = Role.Switch) {
-                wireless = it
-                AppSettings.setWirelessAutoConnect(context, it)
-            },
-            subtitle = stringResource(
-                if (wireless) R.string.settings_wireless_auto_on else R.string.settings_wireless_auto_off,
-            ),
-            trailing = { Switch(checked = wireless, onCheckedChange = null) },
-        )
-        return
-    }
     var cable by remember { mutableStateOf(AppSettings.cableEnabled(context)) }
     var order by remember { mutableStateOf(AppSettings.connectionOrder(context)) }
     val links = if (order == AppSettings.ConnectionOrder.CABLE_FIRST) listOf(true, false) else listOf(false, true)

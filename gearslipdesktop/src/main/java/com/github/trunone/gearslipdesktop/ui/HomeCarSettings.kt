@@ -92,7 +92,6 @@ private fun unitChoices() = listOf(
 internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val carMode by CarSettings.carMode.collectAsState()
-    val desktopMode by CarSettings.desktopMode.collectAsState()
     val units by CarSettings.units.collectAsState()
     val videoQuality by CarSettings.videoQuality.collectAsState()
     val experimental by CarSettings.experimentalFeaturesEnabled.collectAsState()
@@ -105,7 +104,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             unitsList.firstOrNull { it.first == units }?.second.orEmpty(),
             videoList.firstOrNull { it.first == videoQuality }?.second.orEmpty(),
         )
-        CarGroup.CONNECTION -> connectionSummary(context, desktopMode)
+        CarGroup.CONNECTION -> connectionSummary(context)
         CarGroup.MORE -> listOf(
             str(if (experimental) R.string.summary_experimental_shown else R.string.summary_experimental_hidden),
         )
@@ -186,16 +185,11 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
     }
 }
 
-/** Which link Gearslip tries first, and any that are switched off. Desktop mode is wireless-only. */
-private fun connectionSummary(context: android.content.Context, desktopMode: Boolean): List<String> {
+/** Which link Gearslip tries first, and any that are switched off. */
+private fun connectionSummary(context: android.content.Context): List<String> {
     val enabled = com.github.trunone.gearslipdesktop.AppSettings.gearslipEnabled(context)
     if (!enabled) return listOf(context.getString(R.string.summary_gearslip_off))
     val wireless = com.github.trunone.gearslipdesktop.AppSettings.wirelessAutoConnect(context)
-    if (desktopMode) {
-        return listOf(
-            context.getString(if (wireless) R.string.summary_wireless_only else R.string.summary_wireless_only_manual),
-        )
-    }
     val cable = com.github.trunone.gearslipdesktop.AppSettings.cableEnabled(context)
     val cableFirst = com.github.trunone.gearslipdesktop.AppSettings.connectionOrder(context) ==
         com.github.trunone.gearslipdesktop.AppSettings.ConnectionOrder.CABLE_FIRST

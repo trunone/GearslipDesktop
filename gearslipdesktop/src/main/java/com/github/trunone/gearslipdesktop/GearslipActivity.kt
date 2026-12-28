@@ -116,15 +116,11 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     /**
-     * The cable isn't usable right now: desktop mode is wireless-only, or the driver switched the
-     * cable off in Connection. Logs why and returns true so the caller leaves the USB accessory
-     * alone (it can charge or go to another app).
+     * The cable isn't usable right now: the driver switched the cable off in Connection. Logs why
+     * and returns true so the caller leaves the USB accessory alone (it can charge or go to
+     * another app).
      */
     private fun cableBlocked(where: String): Boolean {
-        if (CarSettings.desktopMode.value) {
-            GearslipLog.i("cable: $where - desktop mode connects wirelessly only")
-            return true
-        }
         if (!AppSettings.cableEnabled(this)) {
             GearslipLog.i("cable: $where - the cable is switched off")
             return true
@@ -687,13 +683,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             GearslipLog.i("auto-connect: the car is on USB already - staying on USB")
             return
         }
-        // Cable first: give a cable the car may be bringing up a moment to show, and take it if it
-        // does. Desktop mode is wireless-only, so it skips the cable and its wait entirely.
-        if (CarSettings.desktopMode.value) {
-            GearslipLog.i("auto-connect: desktop mode connects wirelessly only - skipping the cable")
-            connectWireless(address)
-            return
-        }
+        // Cable first: give a cable the car may be bringing up a moment to show, and take it if it does.
         if (AppSettings.connectionOrder(this) == AppSettings.ConnectionOrder.CABLE_FIRST && AppSettings.cableEnabled(this)) {
             CableLink.attached(this)?.let { cable ->
                 GearslipLog.i("auto-connect: cable first, and one is plugged in - using it")
