@@ -236,6 +236,7 @@ internal fun CarGroupScreen(
                     CarScreenSection()
                 }
                 CarGroup.CONNECTION -> {
+                    SettingsCard { ConnectionRows() }
                     CertificateSection()
                     CarInspectionSection(onOpenApiTest)
                 }
