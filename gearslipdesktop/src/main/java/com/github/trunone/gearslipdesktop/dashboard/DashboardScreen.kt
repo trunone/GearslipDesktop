@@ -27,8 +27,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -90,18 +93,39 @@ private val GridStrong = Color(0xFF214842)
 /** A car's yaw rotation is shown on a ±90 full-scale gauge. */
 private const val GYRO_FULL_SCALE = 90f
 
+/** A car's everyday acceleration is shown on a ±0.5g full-scale G-meter. */
+private const val STANDARD_GRAVITY = 9.80665f
+private const val ACCEL_FULL_SCALE_G = 0.5f
+private const val ACCEL_FULL_SCALE_MS2 = ACCEL_FULL_SCALE_G * STANDARD_GRAVITY
+private const val TRAIL_SAMPLE_MS = 100L
+private const val TRAIL_MAX_POINTS = 50
+
 /** The debug preview's sample feed. Release dashboards use the car's sensors (and phone GPS fallback). */
 data class DashboardDemo(
     val snapshot: CarData.Snapshot,
     val location: CarData.Location?,
     val satellites: CarData.GpsSatellites?,
     val source: String,
+    val accelerationTrail: List<CarData.Accel> = emptyList(),
 ) {
     companion object {
+        private val sampleAccel = CarData.Accel(2.45f, -1.47f, STANDARD_GRAVITY)
+        private val sampleTrail: List<CarData.Accel> = buildList {
+            val count = 28
+            for (i in 0 until count - 1) {
+                val f = i / (count - 1f)
+                val ease = f * f * (3f - 2f * f)
+                val x = -1.9f + (sampleAccel.x + 1.9f) * ease + 0.55f * sin(f * PI.toFloat() * 3f) * f
+                val y = 0.9f + (sampleAccel.y - 0.9f) * ease + 0.3f * sin(f * PI.toFloat() * 2f) * f
+                add(CarData.Accel(x, y, STANDARD_GRAVITY))
+            }
+            add(sampleAccel)
+        }
+
         val sample = DashboardDemo(
             snapshot = CarData.Snapshot(
                 speedMps = 18.89f,
-                accel = CarData.Accel(1.18f, -0.39f, 9.81f),
+                accel = sampleAccel,
                 gyro = CarData.Gyro(0.035f, -0.017f, 0.785f),
                 offeredSensors = setOf(1, 3, 19, 20, 21),
             ),
@@ -126,6 +150,7 @@ data class DashboardDemo(
                 ),
             ),
             source = "CAR GPS",
+            accelerationTrail = sampleTrail,
         )
 
         private fun sat(prn: Int, az: Float, el: Float, snr: Float, used: Boolean, kind: String) =
@@ -161,6 +186,25 @@ fun DashboardScreen(demo: DashboardDemo? = null) {
         val speedMps = carSpeed ?: gpsSpeed
         val speedFromCar = carSpeed != null
         val imperial = CarSettings.imperial()
+        // Live G-meter trajectory: recent X/Y readings, sampled at 10 Hz, in memory only.
+        val liveTrail = remember { mutableStateListOf<CarData.Accel>() }
+        var lastTrailAt by remember { mutableLongStateOf(0L) }
+        if (demo == null) {
+            val accel = snapshot.accel
+            LaunchedEffect(accel) {
+                if (accel == null) {
+                    liveTrail.clear()
+                    lastTrailAt = 0L
+                    return@LaunchedEffect
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastTrailAt < TRAIL_SAMPLE_MS && liveTrail.isNotEmpty()) return@LaunchedEffect
+                lastTrailAt = now
+                liveTrail.add(accel)
+                while (liveTrail.size > TRAIL_MAX_POINTS) liveTrail.removeAt(0)
+            }
+        }
+        val accelTrail: List<CarData.Accel> = demo?.accelerationTrail ?: liveTrail
 
         var gps by remember { mutableStateOf(false) }
         val interaction = remember { MutableInteractionSource() }
@@ -194,6 +238,7 @@ fun DashboardScreen(demo: DashboardDemo? = null) {
                 } else {
                     DashboardView(
                         snapshot = snapshot,
+                        accelTrail = accelTrail,
                         speedMps = speedMps,
                         speedFromCar = speedFromCar,
                         imperial = imperial,
@@ -209,6 +254,7 @@ fun DashboardScreen(demo: DashboardDemo? = null) {
 @Composable
 private fun DashboardView(
     snapshot: CarData.Snapshot,
+    accelTrail: List<CarData.Accel>,
     speedMps: Float?,
     speedFromCar: Boolean,
     imperial: Boolean,
@@ -256,7 +302,7 @@ private fun DashboardView(
             Modifier.fillMaxWidth().weight(1f).padding(top = d(16f), bottom = d(12f)),
             horizontalArrangement = Arrangement.spacedBy(d(18f)),
         ) {
-            AccelCard(snapshot, Modifier.weight(1f).fillMaxHeight(), d, t)
+            AccelCard(snapshot, accelTrail, Modifier.weight(1f).fillMaxHeight(), d, t)
             SpeedCard(speedMps, speedLabel, speedStatus, imperial, Modifier.weight(1.62f).fillMaxHeight(), d, t)
             GyroCard(snapshot, Modifier.weight(1f).fillMaxHeight(), d, t)
         }
@@ -289,6 +335,7 @@ private fun GaugeCard(modifier: Modifier, content: @Composable () -> Unit) {
 @Composable
 private fun AccelCard(
     snapshot: CarData.Snapshot,
+    trail: List<CarData.Accel>,
     modifier: Modifier,
     d: (Float) -> Dp,
     t: (Float) -> TextUnit,
@@ -311,15 +358,37 @@ private fun AccelCard(
                 Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
                     val c = center
                     val r = min(size.width, size.height) * 0.43f
+                    val fullR = r * 0.68f
                     drawCircle(Brush.radialGradient(listOf(Color(0xFF0E1D1D), Color(0xFF070E0F)), center = c, radius = r * 1.3f), r, c)
                     drawCircle(Color(0xFF1D3536), r, c, style = Stroke(2.dp.toPx()))
                     drawCircle(Color(0xFF173031), r * 0.5f, c, style = Stroke(1.5.dp.toPx(), pathEffect = dashed()))
+                    drawCircle(Color(0xFF214446), fullR, c, style = Stroke(1.2.dp.toPx()))
+                    drawCircle(Color(0xFF173031), fullR * 0.5f, c, style = Stroke(1.2.dp.toPx(), pathEffect = dashed()))
                     drawLine(Color(0xFF193334), Offset(c.x - r, c.y), Offset(c.x + r, c.y), 1.dp.toPx())
                     drawLine(Color(0xFF193334), Offset(c.x, c.y - r), Offset(c.x, c.y + r), 1.dp.toPx())
+                    drawLabel("+0.5g", Offset(c.x, c.y - fullR - 12.dp.toPx()), TextMuted, 11.dp.toPx())
+                    drawLabel("-0.5g", Offset(c.x, c.y + fullR + 12.dp.toPx()), TextMuted, 11.dp.toPx())
+                    if (accel != null && trail.size >= 2) {
+                        val points = trail.map { p ->
+                            val nx = (p.x / ACCEL_FULL_SCALE_MS2).coerceIn(-1f, 1f)
+                            val ny = (p.y / ACCEL_FULL_SCALE_MS2).coerceIn(-1f, 1f)
+                            Offset(c.x + nx * fullR, c.y - ny * fullR)
+                        }
+                        for (i in 1 until points.size) {
+                            val age = i / (points.size - 1f)
+                            drawLine(
+                                color = TealBright.copy(alpha = 0.22f + 0.55f * age),
+                                start = points[i - 1],
+                                end = points[i],
+                                strokeWidth = (1.6f + 1.6f * age).dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
                     val x = accel?.x ?: 0f
                     val y = accel?.y ?: 0f
-                    val px = c.x + (x / 10f).coerceIn(-1f, 1f) * r * 0.55f
-                    val py = c.y - (y / 10f).coerceIn(-1f, 1f) * r * 0.55f
+                    val px = c.x + (x / ACCEL_FULL_SCALE_MS2).coerceIn(-1f, 1f) * fullR
+                    val py = c.y - (y / ACCEL_FULL_SCALE_MS2).coerceIn(-1f, 1f) * fullR
                     if (accel != null) {
                         drawCircle(Teal.copy(alpha = 0.18f), r * 0.24f, Offset(px, py))
                         drawCircle(TealBright, r * 0.095f, Offset(px, py))
@@ -334,20 +403,20 @@ private fun AccelCard(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("X ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
-                            Text(g(accel?.x), color = TextMain, fontSize = t(18f), fontWeight = FontWeight.Bold)
+                            Text(gAxis(accel?.x), color = TextMain, fontSize = t(18f), fontWeight = FontWeight.Bold)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Y ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
-                            Text(g(accel?.y), color = TextMain, fontSize = t(18f), fontWeight = FontWeight.Bold)
+                            Text(gAxis(accel?.y), color = TextMain, fontSize = t(18f), fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         Text("X ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
-                        Text(g(accel?.x), color = TextMain, fontSize = t(20f), fontWeight = FontWeight.Bold)
+                        Text(gAxis(accel?.x), color = TextMain, fontSize = t(20f), fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(d(14f)))
                         Text("Y ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
-                        Text(g(accel?.y), color = TextMain, fontSize = t(20f), fontWeight = FontWeight.Bold)
+                        Text(gAxis(accel?.y), color = TextMain, fontSize = t(20f), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -787,7 +856,13 @@ private fun axis(v: Float?): String =
     v?.let { val d = it * 180f / PI.toFloat(); String.format(Locale.US, "%+.0f", d) } ?: "—"
 
 private fun g(v: Float?): String =
-    v?.let { String.format(Locale.US, "%+.2f g", it / 9.80665f) } ?: "—"
+    v?.let { String.format(Locale.US, "%+.2f g", it / STANDARD_GRAVITY) } ?: "-"
+
+/** X/Y G-meter reading clamped to the dial's ±0.5g full scale. */
+private fun gAxis(v: Float?): String =
+    v?.let {
+        String.format(Locale.US, "%+.2f g", it.coerceIn(-ACCEL_FULL_SCALE_MS2, ACCEL_FULL_SCALE_MS2) / STANDARD_GRAVITY)
+    } ?: "-"
 
 private fun clockText(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
