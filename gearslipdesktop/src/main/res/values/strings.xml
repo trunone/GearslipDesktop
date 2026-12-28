@@ -424,6 +424,11 @@
     <string name="perm_notifications_why">Tells you about updates and shows the one that keeps a drive running.</string>
     <string name="perm_install">Install updates</string>
     <string name="perm_install_why">Lets GearslipDesktop install a new version after you say so.</string>
+    <string name="perm_phone_status">Phone status</string>
+    <string name="perm_phone_status_why">Shows incoming and active calls on the car\'s own phone and cluster screens.</string>
+    <string name="perm_status_access">Media and navigation status</string>
+    <string name="perm_status_access_why">Shows what\'s playing and turn-by-turn directions on the car\'s own media and cluster screens. Reads media sessions and navigation notifications through Android\'s notification access.</string>
+    <string name="status_listener_label">GearslipDesktop media and navigation</string>
     <string name="shizuku_not_installed">Desktop mode needs the free Shizuku app. Install and start it, then come back.</string>
     <string name="shizuku_get">Get Shizuku</string>
     <string name="perm_shizuku_why">Lets Desktop mode put the phone\'s own screen and apps on the car display and send the phone\'s sound to the car.</string>

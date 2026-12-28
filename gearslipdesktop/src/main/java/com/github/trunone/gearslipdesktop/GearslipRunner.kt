@@ -15,6 +15,9 @@ import com.github.trunone.gearslipdesktop.car.TouchScale
 import com.github.trunone.gearslipdesktop.car.VideoQuality
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
+import com.github.trunone.gearslipdesktop.status.MediaStatusReporter
+import com.github.trunone.gearslipdesktop.status.NavigationStatusReporter
+import com.github.trunone.gearslipdesktop.status.PhoneStatusReporter
 import java.io.IOException
 import com.github.trunone.gearslipdesktop.protocol.InputProtocol
 import java.io.InputStream
@@ -192,6 +195,9 @@ class GearslipRunner(
     @Volatile private var mediaStatusChannelId = -1
     @Volatile private var phoneStatusChannelId = -1
     @Volatile private var navStatusChannelId = -1
+    @Volatile private var mediaStatus: MediaStatusReporter? = null
+    @Volatile private var phoneStatus: PhoneStatusReporter? = null
+    @Volatile private var navStatus: NavigationStatusReporter? = null
     @Volatile private var mediaSampleThread: Thread? = null
     @Volatile private var phoneSampleThread: Thread? = null
     @Volatile private var navSampleThread: Thread? = null
@@ -257,6 +263,7 @@ class GearslipRunner(
             // Pause the music first, as stop() does: a SOOEMAKA switched off with the car, and
             // the song played on, out of the phone's speaker once Gearslip gave it back.
             if (!stopped) audioLink?.close()
+            stopStatusReporters()
             shutdownTestMode()
             CarApiTest.endSession(this)
             writer.shutdown()
@@ -280,6 +287,7 @@ class GearslipRunner(
         }
         stopped = true
         running = false
+        stopStatusReporters()
         writer.shutdownNow()
         CarFocus.request = null
         CarFocus.set(true)
@@ -407,6 +415,12 @@ class GearslipRunner(
                 onInputMessage(messageId, body)
             } else if (frame.channel == sensorChannelId) {
                 onSensorMessage(messageId, body)
+            } else if (frame.channel == mediaStatus?.channelId) {
+                mediaStatus?.onMessage(messageId, body)
+            } else if (frame.channel == phoneStatus?.channelId) {
+                phoneStatus?.onMessage(messageId, body)
+            } else if (frame.channel == navStatus?.channelId) {
+                navStatus?.onMessage(messageId, body)
             } else if (frame.channel in vendorChannels) {
                 onVendorMessage(messageId, body)
             } else if (frame.channel == wifiServiceChannel) {
@@ -790,6 +804,11 @@ class GearslipRunner(
         if (standaloneTestMode) {
             startMicChannel(serviceDiscoveryResponse)
             registerTestChannels(serviceDiscoveryResponse)
+        } else {
+            // Dashboard and Desktop both report phone media, navigation and call status to the
+            // car's own screens (cluster, media, phone) when it offers those channels. Test mode
+            // drives them with sample data on its pages instead.
+            startStatusChannels(serviceDiscoveryResponse)
         }
 
         val input = ServiceDiscovery.findInputService(serviceDiscoveryResponse, video.displayId)
@@ -879,6 +898,55 @@ class GearslipRunner(
         // Desktop mode records the phone through Shizuku: open the media channel and ask for it.
         openChannel(media.serviceId)
         CarAudio.request()
+    }
+
+    /**
+     * Live media, phone and navigation status for the car's own screens in Dashboard and
+     * Desktop modes. Opens whichever of the three channels the head unit advertises; each
+     * reporter starts when the car accepts the channel.
+     */
+    private fun startStatusChannels(serviceDiscoveryResponse: ByteArray) {
+        val context = CarEnvironment.appContext ?: SessionReport.context
+        if (context == null) {
+            log.w("status: no app context - media, phone and navigation status not reported")
+            return
+        }
+        ServiceDiscovery.findMediaStatusChannel(serviceDiscoveryResponse)?.let { channel ->
+            log.i("media status channel: $channel")
+            CarApiTest.register(CarApi.MEDIA_STATUS, channel)
+            mediaStatus = MediaStatusReporter(channel, context) { id, body ->
+                send(id, body, encrypted = true, channel = channel)
+            }
+            openChannel(channel)
+        } ?: log.i("no media status channel - the car's own screens won't show what's playing")
+
+        ServiceDiscovery.findPhoneStatusChannel(serviceDiscoveryResponse)?.let { channel ->
+            log.i("phone status channel: $channel")
+            CarApiTest.register(CarApi.PHONE_STATUS, channel)
+            phoneStatus = PhoneStatusReporter(channel, context) { id, body ->
+                send(id, body, encrypted = true, channel = channel)
+            }
+            openChannel(channel)
+        } ?: log.i("no phone status channel - the car's own screens won't show calls")
+
+        ServiceDiscovery.findNavStatusService(serviceDiscoveryResponse)?.let { navigation ->
+            val channel = navigation.serviceId
+            log.i("navigation status channel: $channel (minimum interval ${navigation.minimumIntervalMs}ms)")
+            CarApiTest.register(CarApi.NAV_STATUS, channel)
+            navStatus = NavigationStatusReporter(channel, navigation.minimumIntervalMs.toLong()) { id, body ->
+                send(id, body, encrypted = true, channel = channel)
+            }
+            openChannel(channel)
+        } ?: log.i("no navigation status channel - the cluster won't show turns")
+    }
+
+    private fun stopStatusReporters() {
+        mediaStatus?.stop()
+        mediaStatus = null
+        phoneStatus?.stop()
+        phoneStatus = null
+        navStatus?.stop()
+        navStatus = null
     }
 
     /** The car's microphone, for the Test mode microphone page. */

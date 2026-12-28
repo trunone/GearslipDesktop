@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.github.trunone.gearslipdesktop.R
@@ -35,6 +36,7 @@ import com.github.trunone.gearslipdesktop.R
 private sealed interface Ask {
     class Runtime(val permissions: List<String>) : Ask
     object InstallApps : Ask
+    object NotificationAccess : Ask
 }
 
 private class Perm(val key: String, val title: Int, val why: Int, val ask: Ask)
@@ -60,12 +62,21 @@ private fun perms(): List<Perm> {
             rt(Manifest.permission.POST_NOTIFICATIONS),
         ) else null,
         Perm("install", R.string.perm_install, R.string.perm_install_why, Ask.InstallApps),
+        Perm(
+            "phone", R.string.perm_phone_status, R.string.perm_phone_status_why,
+            rt(Manifest.permission.READ_PHONE_STATE),
+        ),
+        Perm(
+            "status", R.string.perm_status_access, R.string.perm_status_access_why,
+            Ask.NotificationAccess,
+        ),
     )
 }
 
 private fun allowed(context: Context, ask: Ask): Boolean = when (ask) {
     is Ask.Runtime -> ask.permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
     Ask.InstallApps -> context.packageManager.canRequestPackageInstalls()
+    Ask.NotificationAccess -> NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 }
 
 private fun openAppSettings(context: Context) {
@@ -86,11 +97,11 @@ internal fun PermissionsSection(titled: Boolean = true) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     var asked by remember { mutableStateOf(emptySet<String>()) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
-    // Desktop mode runs the phone's own apps on the car screen; GearslipDesktop itself only needs to
-    // find the car, show its notification and install updates.
+    // Desktop mode runs the phone's own apps on the car screen and has no Dashboard GPS page;
+    // finding the car, notifications, phone/media/navigation status and updates apply in both modes.
     val desktop by com.github.trunone.gearslipdesktop.car.CarSettings.desktopMode.collectAsState()
     val list = remember(desktop) {
-        if (!desktop) perms() else perms().filter { it.key in setOf("near", "notif", "install") }
+        if (!desktop) perms() else perms().filter { it.key != "loc" }
     }
     SettingsSection(if (titled) stringResource(R.string.perm_section) else null, footer = stringResource(R.string.perm_footer)) {
         list.forEachIndexed { i, p ->
@@ -107,6 +118,9 @@ internal fun PermissionsSection(titled: Boolean = true) {
                         }
                     Ask.InstallApps -> runCatching {
                         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                    }
+                    Ask.NotificationAccess -> runCatching {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }
                 }
                 Unit

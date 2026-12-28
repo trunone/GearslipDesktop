@@ -203,6 +203,7 @@ class GearslipActivity : ComponentActivity(), Projection {
 
         GearslipLog.init(this)
         GearslipLog.installCrashHandler()
+        CarEnvironment.start(this)
         GearslipLog.i("GearslipDesktop ready")
         com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.init(this)
         com.github.trunone.gearslipdesktop.wireless.WirelessLink.onConnected = { socket ->

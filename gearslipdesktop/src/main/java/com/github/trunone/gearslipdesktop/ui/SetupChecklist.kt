@@ -62,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -84,6 +85,9 @@ private fun nearbyPermissions(): Array<String> = buildList {
 
 private fun allowed(context: Context, vararg permissions: String) =
     permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+private fun hasNotificationAccess(context: Context) =
+    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
 /** Android Auto's package, when it's installed and still switched on. */
 private fun activeAndroidAuto(context: Context): String? = runCatching {
@@ -144,6 +148,8 @@ fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onDone: () -> Unit) {
     val hasCert = remember(tick) { CertProvider.hasAnyCert(context) }
     val androidAuto = remember(tick) { activeAndroidAuto(context) }
     val location = remember(tick) { allowed(context, *LOCATION) }
+    val phoneStatus = remember(tick) { allowed(context, Manifest.permission.READ_PHONE_STATE) }
+    val statusAccess = remember(tick) { hasNotificationAccess(context) }
     val needed = buildList {
         if (!hasCert) add(Needed.CERT)
         if (androidAuto != null) add(Needed.ANDROID_AUTO)
@@ -194,7 +200,7 @@ fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onDone: () -> Unit) {
                 when (page) {
                     Page.MODE -> ModePage()
                     Page.CERT -> CertPage(c, hasCert, androidAuto == null, next, onOpenCertSetup, openAndroidAuto)
-                    Page.PERMISSIONS -> PermissionsPage(c, tick, location, next, ask, carMode)
+                    Page.PERMISSIONS -> PermissionsPage(c, tick, location, phoneStatus, statusAccess, next, ask, carMode)
                     Page.SETTINGS -> SettingsPage(c, tick) { tick++ }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -335,8 +341,8 @@ private fun CertPage(
 /** What connecting and the Dashboard's phone-GPS fallback need from the phone. */
 @Composable
 private fun PermissionsPage(
-    c: IntroColors, tick: Int, location: Boolean, next: Needed?,
-    ask: (Array<String>) -> Unit, carMode: CarMode,
+    c: IntroColors, tick: Int, location: Boolean, phoneStatus: Boolean, statusAccess: Boolean,
+    next: Needed?, ask: (Array<String>) -> Unit, carMode: CarMode,
 ) {
     val context = LocalContext.current
     val notifications = remember(tick) { allowed(context, Manifest.permission.POST_NOTIFICATIONS) }
@@ -365,6 +371,18 @@ private fun PermissionsPage(
         c, notifications, false, stringResource(R.string.guide_notifications_title).removeSuffix("."), done,
         stringResource(R.string.guide_notifications_body),
         allow to { ask(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) },
+    )
+    Step(
+        c, phoneStatus, false, stringResource(R.string.perm_phone_status), done,
+        stringResource(R.string.perm_phone_status_why),
+        allow to { ask(arrayOf(Manifest.permission.READ_PHONE_STATE)) },
+    )
+    Step(
+        c, statusAccess, false, stringResource(R.string.perm_status_access), done,
+        stringResource(R.string.perm_status_access_why),
+        stringResource(R.string.perm_allow) to {
+            runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        },
     )
     if (carMode == CarMode.DESKTOP) {
         val shizukuState by com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.state.collectAsState()
