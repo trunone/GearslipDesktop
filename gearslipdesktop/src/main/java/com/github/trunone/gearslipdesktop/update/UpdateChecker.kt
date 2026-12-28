@@ -22,9 +22,6 @@ import com.github.trunone.gearslipdesktop.GearslipActivity
 import com.github.trunone.gearslipdesktop.GearslipLog
 import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.SessionStatus
-import com.github.trunone.gearslipdesktop.notify.CarMotion
-import com.github.trunone.gearslipdesktop.notify.CarNotification
-import com.github.trunone.gearslipdesktop.notify.CarNotifications
 import com.github.trunone.gearslipdesktop.wireless.WirelessAuto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,15 +78,12 @@ object UpdateChecker {
     private const val KEY_BETA = "beta"
     private const val KEY_CHANNEL = "channel"
     private const val KEY_NOTIFIED = "notified_version"
-    private const val KEY_CAR_NOTIFIED = "car_notified_version"
     private const val KEY_SILENT = "silent"
     /** The version installing without a prompt, so the new one can say it updated. */
     private const val KEY_SILENT_VERSION = "silent_version"
     /** A version Android wanted confirmed: it isn't tried quietly again, the card and notification take over. */
     private const val KEY_SILENT_REFUSED = "silent_refused"
     private const val UPDATED_NOTIFICATION_ID = 4101
-    /** Lets the car screen settle after plug-in, so the card isn't lost behind the first frames. */
-    private const val CAR_DELAY_MS = 8_000L
     private const val CHANNEL = "updates"
     private const val NOTIFICATION_ID = 4100
     private const val DAY_MS = 24 * 60 * 60 * 1000L
@@ -205,42 +199,6 @@ object UpdateChecker {
             if (installQuietly(app, release)) return@Thread
             if (prefs(app).getString(KEY_NOTIFIED, null) == release.version) return@Thread
             if (notify(app, release)) prefs(app).edit().putString(KEY_NOTIFIED, release.version).apply()
-        }, "gearslip-update").start()
-    }
-
-    /**
-     * The car screen just came up. A new version gets a card in the top right, like a message,
-     * once per version. Skipped while moving; the next plug-in tries again.
-     */
-    fun onCarConnected(context: Context) {
-        if (!autoCheckEnabled(context)) return
-        val app = context.applicationContext
-        Thread({
-            val current = flow.value
-            if (dueForCheck(app) && current !is State.Checking && current !is State.Downloading) {
-                flow.value = State.Checking
-                flow.value = checkNow(app)
-            }
-            val release = foundRelease(app) ?: return@Thread
-            if (prefs(app).getString(KEY_CAR_NOTIFIED, null) == release.version) return@Thread
-            Thread.sleep(CAR_DELAY_MS)
-            if (!carConnected || CarMotion.moving) return@Thread
-            CarNotifications.post(
-                CarNotification(
-                    key = "gearslip-update",
-                    id = CarNotifications.nextId(),
-                    packageName = app.packageName,
-                    appLabel = "GearslipDesktop",
-                    title = "GearslipDesktop ${release.version} is out",
-                    text = "Update in the GearslipDesktop app or from GitHub",
-                    postedAt = System.currentTimeMillis(),
-                    icon = runCatching { app.packageManager.getApplicationIcon(app.packageName).toBitmap(96, 96) }.getOrNull(),
-                    reply = null,
-                ),
-                quiet = false,
-            )
-            prefs(app).edit().putString(KEY_CAR_NOTIFIED, release.version).apply()
-            GearslipLog.i("update: showed ${release.version} on the car screen")
         }, "gearslip-update").start()
     }
 

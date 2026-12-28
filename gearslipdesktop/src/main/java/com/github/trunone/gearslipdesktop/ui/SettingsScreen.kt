@@ -9,7 +9,6 @@ import androidx.compose.material.icons.filled.Create
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import com.github.trunone.gearslipdesktop.R
-import com.github.trunone.gearslipdesktop.car.LauncherMode
 import androidx.compose.runtime.withFrameNanos
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,7 +26,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import com.github.trunone.gearslipdesktop.car.CarBluetooth
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -79,7 +77,6 @@ import com.github.trunone.gearslipdesktop.AppSettings
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.CertProvider
 import com.github.trunone.gearslipdesktop.SessionStatus
-import com.github.trunone.gearslipdesktop.notify.TestMessage
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -187,9 +184,9 @@ internal fun AboutSection(onReplayTutorial: () -> Unit) {
 }
 
 /**
- * How the phone reaches the car, under Home > Car > Connection: whether Gearslip answers at all
- * (off, a stock Android Auto app answers the USB connection instead), cable and wireless in the
- * order it tries them, launcher mode, and the phone's Bluetooth address.
+ * How the phone reaches the car, under Home > Car > Connection: whether GearslipDesktop answers
+ * at all (off, a stock Android Auto app answers the USB connection instead), and cable and
+ * wireless in the order it tries them.
  */
 @Composable
 internal fun ConnectionRows() {
@@ -214,45 +211,6 @@ internal fun ConnectionRows() {
             trailing = { Switch(checked = enabled, onCheckedChange = null) },
         )
         ConnectionOrderRows(desktop)
-        // For a head unit or a tablet on the dash: the car UI becomes the device's home screen.
-        // Desktop mode streams the phone's own launcher, so Gearslip's car UI isn't a home screen.
-        if (!desktop) {
-            var launcher by remember { mutableStateOf(LauncherMode.enabled(context)) }
-            SettingsRow(
-                stringResource(R.string.settings_use_as_launcher),
-                Modifier.toggleable(launcher, role = Role.Switch) {
-                    launcher = it
-                    LauncherMode.setEnabled(context, it)
-                    // Android doesn't switch home apps by itself; this is where the driver picks Gearslip.
-                    if (it) LauncherMode.openHomeChoice(context)
-                },
-                subtitle = stringResource(if (launcher) R.string.settings_use_as_launcher_on else R.string.settings_use_as_launcher_off),
-                icon = Icons.Filled.Home,
-                trailing = { Switch(checked = launcher, onCheckedChange = null) },
-            )
-        }
-        var address by remember { mutableStateOf(CarBluetooth.typedAddress(context)) }
-        var editing by remember { mutableStateOf(false) }
-        SettingsRow(
-            stringResource(R.string.settings_bt_address),
-            Modifier.clickable { editing = true },
-            subtitle = address ?: stringResource(R.string.settings_bt_address_off),
-            icon = Icons.Filled.Info,
-        )
-        if (editing) {
-            AddressDialog(
-                initial = address.orEmpty(),
-                onDismiss = { editing = false },
-                onSave = { typed ->
-                    CarBluetooth.setTypedAddress(context, typed).also { saved ->
-                        if (saved) {
-                            address = CarBluetooth.typedAddress(context)
-                            editing = false
-                        }
-                    }
-                },
-            )
-        }
     }
 }
 
@@ -265,7 +223,7 @@ private fun ConnectionOrderRows(desktop: Boolean) {
     val context = LocalContext.current
     var wireless by remember { mutableStateOf(AppSettings.wirelessAutoConnect(context)) }
     if (desktop) {
-        // Desktop mode connects wirelessly only; the cable switch and order stay saved for Car UI.
+        // Desktop mode connects wirelessly only; the cable switch and order stay saved for Dashboard/Test.
         Text(
             stringResource(R.string.settings_desktop_wireless_only),
             style = MaterialTheme.typography.bodyMedium,
@@ -343,65 +301,6 @@ private fun ConnectionOrderRows(desktop: Boolean) {
                     Switch(checked = on, onCheckedChange = null)
                 }
             },
-        )
-    }
-}
-
-/** The phone's Bluetooth address, typed in by hand: Android doesn't let apps read it. */
-@Composable
-internal fun AddressDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Boolean) {
-    var text by remember { mutableStateOf(initial) }
-    var invalid by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_bt_address)) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it; invalid = false },
-                singleLine = true,
-                placeholder = { Text("12:34:56:78:9A:BC") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
-                isError = invalid,
-                supportingText = { Text(stringResource(if (invalid) R.string.settings_bt_address_invalid else R.string.settings_bt_address_hint)) },
-            )
-        },
-        confirmButton = { TextButton(onClick = { invalid = !onSave(text) }) { Text(stringResource(R.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-/** Tools for testing a debug build; release builds never show this section. */
-@Composable
-internal fun DebugSection() {
-    val context = LocalContext.current
-    SettingsSection("Debug build") {
-        SettingsRow(
-            "Send a test message",
-            // After a few seconds, so there's time to open the car preview and watch it arrive.
-            Modifier.clickable {
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ TestMessage.post(context.applicationContext) }, 5_000)
-            },
-            subtitle = "Posts a message notification in 5 seconds, time to open the car preview",
-            icon = Icons.AutoMirrored.Filled.Send,
-        )
-        SettingsDivider()
-        SettingsRow(
-            "Ask for the Bluetooth address",
-            Modifier.clickable {
-                CarBluetooth.setTypedAddress(context, "")
-                CarBluetooth.askForAddressNow(context)
-            },
-            subtitle = "Clears the saved address and shows Home's card",
-            icon = Icons.Filled.Info,
-        )
-        SettingsDivider()
-        val badge by CarSettings.debugBadge.collectAsState()
-        SettingsRow(
-            "Debug badge on the car screen",
-            Modifier.clickable { CarSettings.setDebugBadge(!badge) },
-            subtitle = "Turn it off for screenshots",
-            trailing = { Switch(checked = badge, onCheckedChange = null) },
         )
     }
 }

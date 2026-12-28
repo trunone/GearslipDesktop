@@ -58,10 +58,4 @@ internal fun AboutLinkRows() {
         icon = Icons.Filled.Lock,
         trailing = arrow,
     )
-    SettingsDivider()
-    SettingsRow(
-        stringResource(com.github.trunone.gearslipdesktop.R.string.about_voice_credits),
-        subtitle = stringResource(com.github.trunone.gearslipdesktop.R.string.about_voice_credits_sub),
-        icon = Icons.Filled.Favorite,
-    )
 }

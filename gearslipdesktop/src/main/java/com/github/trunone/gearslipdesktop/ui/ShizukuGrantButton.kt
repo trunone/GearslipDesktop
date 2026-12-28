@@ -19,23 +19,19 @@ import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 
 /**
- * Under an adb command: does the same from the phone, for drivers who run Shizuku. Shows nothing
- * when Shizuku isn't installed, so everyone else sees the command alone, as before.
+ * Sets up Shizuku from the phone: starts it or asks for GearslipDesktop's permission. Shows a
+ * link to get Shizuku when it isn't installed yet and [required] is set.
  */
 @Composable
 fun ShizukuGrantButton(modifier: Modifier = Modifier, required: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val state by ShizukuSetup.state.collectAsState()
-    val granted by ShizukuSetup.granted.collectAsState()
-    val working by ShizukuSetup.working.collectAsState()
-    // Shizuku may have been started, or the grant done over adb, while Gearslip was away.
     LifecycleResumeEffect(Unit) {
         ShizukuSetup.refresh()
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { ShizukuSetup.refresh() }
     if (state == ShizukuSetup.State.MISSING) {
-        // Someone who picked Shizuku for sound needs to know it has to be installed first.
         if (!required) return
         Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.shizuku_not_installed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -46,29 +42,30 @@ fun ShizukuGrantButton(modifier: Modifier = Modifier, required: Boolean = false)
         return
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        when {
-            // Phone apps on the car screen need Shizuku's permission even when adb did the grants.
-            granted && state == ShizukuSetup.State.READY -> Text(stringResource(R.string.shizuku_done), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            state == ShizukuSetup.State.STOPPED -> {
+        when (state) {
+            ShizukuSetup.State.READY -> Text(
+                stringResource(R.string.shizuku_done),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ShizukuSetup.State.STOPPED -> {
                 Text(stringResource(R.string.shizuku_stopped), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OpenShizukuButton(Modifier.fillMaxWidth())
             }
-            state == ShizukuSetup.State.NEEDS_PERMISSION -> {
-                OutlinedButton(onClick = ShizukuSetup::setUp, enabled = !working, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(if (working) R.string.shizuku_working else R.string.shizuku_set_up))
+            ShizukuSetup.State.NEEDS_PERMISSION -> {
+                OutlinedButton(onClick = ShizukuSetup::setUp, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.shizuku_set_up))
                 }
                 OpenShizukuButton(Modifier.fillMaxWidth())
             }
-            else -> OutlinedButton(onClick = ShizukuSetup::setUp, enabled = !working, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(if (working) R.string.shizuku_working else R.string.shizuku_set_up))
-            }
+            ShizukuSetup.State.MISSING -> Unit
         }
     }
 }
 
 /**
- * Opens the Shizuku app so its service can be started or Gearslip allowed, falling back to the
- * Shizuku website when the app can't be opened.
+ * Opens the Shizuku app so its service can be started or GearslipDesktop allowed, falling back
+ * to the Shizuku website when the app can't be opened.
  */
 @Composable
 internal fun OpenShizukuButton(modifier: Modifier = Modifier) {
@@ -81,11 +78,7 @@ internal fun OpenShizukuButton(modifier: Modifier = Modifier) {
     ) { Text(stringResource(R.string.shizuku_open)) }
 }
 
-/**
- * Settings' own place for Shizuku, whatever the audio choice: the setup guide and Help only show
- * the adb steps when music goes through Gearslip, but phone apps on the car screen need Shizuku
- * too. Shown only when Shizuku is installed.
- */
+/** Settings' own place for Shizuku, shown only when Shizuku is installed. */
 @Composable
 fun ShizukuSection() {
     val state by ShizukuSetup.state.collectAsState()

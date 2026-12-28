@@ -9,23 +9,21 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
-import com.github.trunone.gearslipdesktop.audio.AudioCaptureService
-import com.github.trunone.gearslipdesktop.audio.CarAudio
 import com.github.trunone.gearslipdesktop.car.CarEnvironment
 import com.github.trunone.gearslipdesktop.car.CarSettings
-import com.github.trunone.gearslipdesktop.car.CarUi
+import com.github.trunone.gearslipdesktop.dashboard.DashboardDemo
+import com.github.trunone.gearslipdesktop.dashboard.DashboardScreen
 import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Debug-only harness: runs the real car UI on a virtual display (the same path a head unit
+ * Debug-only harness: runs the Dashboard on a virtual display (the same path a head unit
  * gets), taps where told, and saves what it rendered as PNGs in the external files dir.
  *
  *   adb shell am start -n com.github.trunone.gearslipdesktop/.CarPreviewActivity \
- *       --ei w 800 --ei h 480 --ei dpi 160 --es taps "400,440;90,440"
+ *       --ei w 1280 --ei h 720 --ei dpi 160 --es taps "640,360"
  *
- * Writes preview-0.png (before any tap), then one more per tap.
+ * Writes preview-0.png before a tap, then preview-1.png after the tap toggles to GPS mode.
  */
 class CarPreviewActivity : ComponentActivity() {
 
@@ -33,28 +31,6 @@ class CarPreviewActivity : ComponentActivity() {
     private var projector: ScreenProjector? = null
     private var reader: ImageReader? = null
     @Volatile private var latest: Bitmap? = null
-
-    private val audioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) askAudioCapture() else CarAudio.denied()
-    }
-
-    private val audioConsent = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val data = result.data
-        if (result.resultCode == RESULT_OK && data != null) {
-            AudioCaptureService.start(this, result.resultCode, data)
-        } else {
-            GearslipLog.w("preview: audio capture consent declined")
-            CarAudio.denied()
-        }
-    }
-
-    private fun askAudioCapture() {
-        val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
-        runCatching { audioConsent.launch(manager.createScreenCaptureIntent()) }
-            .onFailure { GearslipLog.e("preview: could not ask for audio capture", it); CarAudio.denied() }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,23 +57,8 @@ class CarPreviewActivity : ComponentActivity() {
         }, main)
 
         val p = ScreenProjector(this).also { projector = it }
-        p.start(imageReader.surface, w, h, dpi) { CarUi() }
-
-        // Stand in for the car's media sink, so the phone half of the audio path runs for real.
-        if (intent.getBooleanExtra("audio", false)) {
-            CarAudio.onConsentRequested = {
-                runOnUiThread {
-                    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                    ) {
-                        askAudioCapture()
-                    } else {
-                        audioPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                    }
-                }
-            }
-            CarAudio.attach(BenchAudioSink())
-        }
+        val live = intent.getBooleanExtra("live", false)
+        p.start(imageReader.surface, w, h, dpi) { if (live) DashboardScreen() else DashboardScreen(DashboardDemo.sample) }
 
         GearslipLog.i("preview: displayId=${p.displayId}")
         if (intent.getBooleanExtra("hide", false)) p.setOverlayVisible(false)
@@ -164,8 +125,6 @@ class CarPreviewActivity : ComponentActivity() {
         super.onDestroy()
         projector?.stop()
         reader?.close()
-        CarAudio.onConsentRequested = null
-        CarAudio.release()
         CarEnvironment.stop()
     }
 }

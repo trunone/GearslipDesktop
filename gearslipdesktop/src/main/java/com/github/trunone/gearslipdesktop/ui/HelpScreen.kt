@@ -3,7 +3,6 @@ package com.github.trunone.gearslipdesktop.ui
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import com.github.trunone.gearslipdesktop.R
-import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.stats.DeviceInfo
 import androidx.compose.foundation.layout.Arrangement
@@ -54,13 +53,9 @@ private class Step(
 private val FIRST_DRIVE = listOf(
     Step(R.string.help_aa_off, R.string.help_aa_off_detail),
     Step(R.string.help_cert, R.string.help_cert_detail),
-    Step(
-        R.string.help_mic,
-        R.string.help_mic_detail,
-    ),
 )
 
-private fun inTheCar(grapheneOs: Boolean, onRequestCallScreening: () -> Unit) = listOfNotNull(
+private fun inTheCar(grapheneOs: Boolean) = listOfNotNull(
     Step(
         R.string.help_plug_in,
         R.string.help_plug_in_detail,
@@ -73,34 +68,14 @@ private fun inTheCar(grapheneOs: Boolean, onRequestCallScreening: () -> Unit) = 
     ),
     // A Renault Clio V wouldn't take Bluetooth audio when the cable went in first (#74).
     Step(R.string.help_bluetooth_first, R.string.help_bluetooth_first_detail),
-    Step(
-        R.string.help_answer,
-        R.string.help_answer_detail,
-        buttonLabel = R.string.guide_set_up,
-        onClick = onRequestCallScreening,
-    ),
-)
-
-private val USB_AUDIO = listOf(
-    Step(
-        R.string.help_prompt,
-        R.string.help_prompt_detail,
-        command = "adb shell appops set ${BuildConfig.APPLICATION_ID} PROJECT_MEDIA allow",
-    ),
-    Step(
-        R.string.help_readable,
-        R.string.help_readable_detail,
-        command = "adb shell pm grant ${BuildConfig.APPLICATION_ID} android.permission.WRITE_SECURE_SETTINGS",
-    ),
 )
 
 /** Which cars work, and the setup the one-time guide walks through, to reread at any time. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HelpScreen(onBack: () -> Unit, onRequestCallScreening: () -> Unit) {
+fun HelpScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val car = remember(onRequestCallScreening) { inTheCar(DeviceInfo.isGrapheneOs(context), onRequestCallScreening) }
-    val usb by CarSettings.pipeAudio.collectAsState()
+    val car = remember { inTheCar(DeviceInfo.isGrapheneOs(context)) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -137,7 +112,6 @@ fun HelpScreen(onBack: () -> Unit, onRequestCallScreening: () -> Unit) {
             }
             Steps(stringResource(R.string.help_first_drive), FIRST_DRIVE)
             Steps(stringResource(R.string.help_in_car), car)
-            if (usb) Steps(stringResource(R.string.help_usb_audio), USB_AUDIO)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -166,8 +140,6 @@ private fun Steps(title: String, steps: List<Step>) {
                         Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     step.command?.let { CopyableCommand(it) }
-                    // One button does both steps, so it sits under the first only.
-                    if (step === USB_AUDIO.first()) ShizukuGrantButton(Modifier.padding(top = 4.dp))
                     if (step.onClick != null) {
                         FilledTonalButton(onClick = step.onClick, modifier = Modifier.padding(top = 4.dp)) {
                             Text(stringResource(step.buttonLabel ?: R.string.guide_open))

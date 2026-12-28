@@ -83,11 +83,7 @@ object SessionReport {
     fun begin(wireless: Boolean) {
         startedAt = System.currentTimeMillis()
         link = if (wireless) "wireless" else "usb"
-        audioMode = when {
-            com.github.trunone.gearslipdesktop.car.CarSettings.desktopMode.value -> "shizuku"
-            com.github.trunone.gearslipdesktop.car.CarSettings.pipeAudio.value -> "usb"
-            else -> "bluetooth"
-        }
+        audioMode = if (com.github.trunone.gearslipdesktop.car.CarSettings.desktopMode.value) "shizuku" else "none"
         category = Category.NONE
         failure = ""; protocolVersion = ""; certSource = ""; certIssuer = ""
         stage = Stage.USB

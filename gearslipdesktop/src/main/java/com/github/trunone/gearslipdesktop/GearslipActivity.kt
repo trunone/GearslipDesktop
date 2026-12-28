@@ -6,14 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
-import android.provider.Settings
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,20 +16,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.lifecycle.lifecycleScope
-import android.content.res.Configuration
-import com.github.trunone.gearslipdesktop.audio.AudioCaptureService
 import com.github.trunone.gearslipdesktop.audio.CarAudio
-import com.github.trunone.gearslipdesktop.mirror.MirrorService
-import com.github.trunone.gearslipdesktop.mirror.PhoneMirror
-import com.github.trunone.gearslipdesktop.mirror.TouchRelayService
 import com.github.trunone.gearslipdesktop.car.CarEnvironment
 import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
-import com.github.trunone.gearslipdesktop.car.CarUi
-import com.github.trunone.gearslipdesktop.car.Prefetch
+import com.github.trunone.gearslipdesktop.dashboard.DashboardScreen
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.DesktopLaunchPlan
 import com.github.trunone.gearslipdesktop.desktop.DesktopModeFallbackScreen
@@ -64,7 +52,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         const val ACTION_DEBUG_KEY = "com.github.trunone.gearslipdesktop.DEBUG_KEY"
         /** Cable first: how long a car seen over Bluetooth waits for a cable before going wireless. */
         const val CABLE_GRACE_MS = 6_000L
-        /** How long the desktop display has to answer before the car UI is shown instead. */
+        /** How long the desktop display has to answer before the fallback screen is shown instead. */
         const val DESKTOP_START_TIMEOUT_MS = 20_000L
         /** Pause after releasing the old display(s) before claiming the car Surface for a new one. */
         const val DESKTOP_SWITCH_SETTLE_MS = 350L
@@ -88,61 +76,12 @@ class GearslipActivity : ComponentActivity(), Projection {
     private var pendingDesktopStart: Runnable? = null
     private var worker: Thread? = null
 
-    /** The encoder's input Surface, kept so the car's picture can be switched to the mirror. */
+    /** The encoder's input Surface, kept so the car's screen mode can be switched or restarted. */
     private var surface: Surface? = null
     private var frameWidth = 0
     private var frameHeight = 0
     private var frameDensity = 0
     private var frameRate = 0
-
-    /**
-     * Screen capture always begins with a consent dialog, which only an activity can show -
-     * so the car UI asks, and the request surfaces here on the phone.
-     */
-    private val captureConsent = registerForActivityResult(StartActivityForResult()) { result ->
-        val data = result.data
-        if (result.resultCode == RESULT_OK && data != null) {
-            MirrorService.start(this, result.resultCode, data)
-        } else {
-            GearslipLog.w("screen capture consent declined")
-        }
-    }
-
-    /** Media audio needs the microphone permission (a platform rule for playback capture) first. */
-    private val audioPermission = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) askAudioCapture()
-        else if (!shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
-            // Refused twice: Android now says no without showing anything, so the phone must.
-            GearslipLog.w("audio: record permission blocked - Android no longer asks")
-            CarAudio.micBlocked()
-            micBlockedNotice.value = true
-        } else {
-            GearslipLog.w("audio: record permission declined")
-            CarAudio.denied()
-        }
-    }
-
-    private val audioConsent = registerForActivityResult(StartActivityForResult()) { result ->
-        val data = result.data
-        if (CarSettings.desktopMode.value) {
-            // Desktop mode is Shizuku-only; a stale playback-capture consent must not start capture.
-            CarAudio.onDesktopModeChanged()
-        } else if (result.resultCode == RESULT_OK && data != null) {
-            AudioCaptureService.start(this, result.resultCode, data)
-        } else {
-            GearslipLog.w("audio: capture consent declined")
-            CarAudio.denied()
-            if (!CarSettings.audioChoiceAsked) offerBluetooth.value = true
-        }
-    }
-
-    /** Raised when the microphone permission is blocked; see [MicBlockedDialog]. */
-    private val micBlockedNotice = kotlinx.coroutines.flow.MutableStateFlow(false)
-
-    /** Raised once, after the first "no" to the capture dialog; see [AudioChoiceDialog]. */
-    private val offerBluetooth = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     private val detachReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -256,24 +195,15 @@ class GearslipActivity : ComponentActivity(), Projection {
         else com.github.trunone.gearslipdesktop.wireless.WirelessAuto.declined(this, address)
     }
 
-    /** Setting Gearslip as the phone's caller ID and spam app - what lets it decline a ringing call. */
-    private val callScreeningRole = registerForActivityResult(StartActivityForResult()) { result ->
-        if (result.resultCode != RESULT_OK) GearslipLog.w("calls: call screening role declined")
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Location, calendar, the phone/contacts group, and the microphone are asked for one at
-        // a time by PermissionsSetupScreen instead of here, each only after the driver taps
-        // Allow on a screen explaining what it is for. Firing them all from onCreate, unprompted,
-        // is both a bad first impression and unreliable: Android does not consistently show more
-        // than one system permission dialog fired back-to-back, which was silently dropping some.
+        // Runtime permissions are asked for on the setup and permissions screens, each with an
+        // explanation, never all at once from onCreate.
         enableEdgeToEdge()
 
         GearslipLog.init(this)
         GearslipLog.installCrashHandler()
         GearslipLog.i("GearslipDesktop ready")
-        com.github.trunone.gearslipdesktop.audio.AudioCaptureService.restoreSpeakerIfLeftMuted(this)
         com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.init(this)
         com.github.trunone.gearslipdesktop.wireless.WirelessLink.onConnected = { socket ->
             runOnUiThread { startWireless(socket) }
@@ -290,56 +220,15 @@ class GearslipActivity : ComponentActivity(), Projection {
         CarSettings.init(this)
         watchDesktopStartChanges()
         CarInspection.init(this)
-        // Before any car connects: CarServices only starts once the car shows Gearslip's screen,
-        // and a car that waits to know the phone before it shows it would never hear (issue #43).
-        com.github.trunone.gearslipdesktop.car.CarBluetooth.init(this)
-        com.github.trunone.gearslipdesktop.browser.BrowserSettings.init(this)
         AppSettings.applyGearslipEnabled(this)
-        // A capture that died without tidying up would leave notifications exposed to every
-        // later screen share. Nothing is capturing if the service is not running, so undo it.
-        if (!com.github.trunone.gearslipdesktop.audio.AudioCaptureService.running) {
-            com.github.trunone.gearslipdesktop.audio.ScreenShareGuard.restore(this)
-        }
-        Prefetch.warm(this)
-        CarEnvironment.setPhoneTheme(resources.configuration)
 
         setContent {
             GearslipTheme {
-                GearslipApp(onDisconnect = { closeAccessory("Disconnect was pressed on the phone") }, onRequestCallScreening = ::requestCallScreeningRole)
-                val offer by offerBluetooth.collectAsState()
-                if (offer) {
-                    fun close() {
-                        CarSettings.markAudioChoiceAsked()
-                        offerBluetooth.value = false
-                    }
-                    com.github.trunone.gearslipdesktop.ui.AudioChoiceDialog(
-                        onUseBluetooth = {
-                            CarSettings.setPipeAudio(false)
-                            close()
-                        },
-                        onKeepAsking = ::close,
-                    )
-                }
-                val micNotice by micBlockedNotice.collectAsState()
-                if (micNotice) {
-                    com.github.trunone.gearslipdesktop.ui.MicBlockedDialog(
-                        onOpenSettings = {
-                            micBlockedNotice.value = false
-                            startActivity(
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
-                            )
-                        },
-                        onDismiss = { micBlockedNotice.value = false },
-                    )
-                }
+                GearslipApp(onDisconnect = { closeAccessory("Disconnect was pressed on the phone") })
             }
         }
 
-        PhoneMirror.onStartRequested = { runOnUiThread { requestCapture() } }
-        PhoneMirror.onTokenReady = { token -> runOnUiThread { showMirror(token) } }
-        PhoneMirror.onEnded = { runOnUiThread { showCarUi() } }
         CarAudio.appContext = applicationContext
-        CarAudio.onConsentRequested = { runOnUiThread { requestAudioCapture() } }
 
         registerReceiver(detachReceiver, IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED), RECEIVER_NOT_EXPORTED)
         registerReceiver(cablePermissionReceiver, IntentFilter(ACTION_CABLE_PERMISSION), RECEIVER_NOT_EXPORTED)
@@ -348,22 +237,9 @@ class GearslipActivity : ComponentActivity(), Projection {
         handleIntent(intent)
     }
 
-    // The manifest opts out of recreation on uiMode changes, so a light/dark switch on the phone
-    // arrives here, and the car UI follows it.
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        CarEnvironment.setPhoneTheme(newConfig)
-    }
-
-    // Throttled inside Prefetch, so this only does work if the last run was a while ago.
     override fun onStart() {
         super.onStart()
-        Prefetch.warm(this)
         com.github.trunone.gearslipdesktop.update.UpdateChecker.onAppOpened(this)
-        // Back from the app's settings with the microphone turned on: try car audio again.
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            CarAudio.micAllowed()
-        }
     }
 
     override fun onResume() {
@@ -394,96 +270,32 @@ class GearslipActivity : ComponentActivity(), Projection {
         runCatching { unregisterReceiver(cablePermissionReceiver) }
         if (BuildConfig.DEBUG) runCatching { unregisterReceiver(debugInputReceiver) }
         if (BuildConfig.DEBUG) runCatching { unregisterReceiver(debugKeyReceiver) }
-        PhoneMirror.onStartRequested = null
-        PhoneMirror.onTokenReady = null
-        PhoneMirror.onEnded = null
-        CarAudio.onConsentRequested = null
         CarAudio.release()
-        PhoneMirror.requestStop()
         stopDesktop()
         closeAccessory("GearslipDesktop's screen on the phone closed")
         GearslipLog.flush()
     }
 
-    /** Launches the system dialog that offers Gearslip the call-screening role, if it isn't held already. */
-    private fun requestCallScreeningRole() {
-        val roleManager = getSystemService(android.app.role.RoleManager::class.java)
-        if (roleManager == null || !roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_CALL_SCREENING)) {
-            GearslipLog.w("calls: call screening role unavailable on this phone")
-            return
-        }
-        if (roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_CALL_SCREENING)) return
-        runCatching {
-            callScreeningRole.launch(roleManager.createRequestRoleIntent(android.app.role.RoleManager.ROLE_CALL_SCREENING))
-        }.onFailure { GearslipLog.e("could not ask for the call screening role", it) }
-    }
-
-    // --- Media audio --------------------------------------------------------------------
-
-    private fun requestAudioCapture() {
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            askAudioCapture()
-        } else {
-            audioPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    private fun askAudioCapture() {
-        val manager = getSystemService(MediaProjectionManager::class.java)
-        // The whole screen, so the dialog offers no app to pick: sharing one app brings that app
-        // in front, and the capture service then starts from the background, where Android won't
-        // let it claim the microphone for voice replies.
-        val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
-        } else {
-            manager.createScreenCaptureIntent()
-        }
-        runCatching { audioConsent.launch(intent) }
-            .onFailure {
-                GearslipLog.e("could not ask for audio capture", it)
-                CarAudio.denied()
-            }
-    }
-
-    // --- Phone mirroring ----------------------------------------------------------------
-
-    private fun requestCapture() {
-        val manager = getSystemService(MediaProjectionManager::class.java)
-        runCatching { captureConsent.launch(manager.createScreenCaptureIntent()) }
-            .onFailure { GearslipLog.e("could not ask for screen capture", it) }
-    }
-
-    /** A Surface has a single producer, so our own display must go before the mirror arrives. */
-    private fun showMirror(token: MediaProjection) {
-        val target = surface ?: return
-        stopDesktopRetry()
-        screenProjector?.stop()
-        screenProjector = null
-        stopDesktop()
-        PhoneMirror.begin(token, target, frameWidth, frameHeight, frameDensity)
-        if (PhoneMirror.active.value) PhoneMirror.launchPending(this) else showCarUi()
-    }
-
     /**
-     * Draws the car's screen: the streamed desktop display when desktop mode is on, otherwise
-     * Gearslip's car UI. Desktop mode never falls back to the car UI: when it can't start, the
-     * car screen shows a warning on a plain dark screen instead.
+     * Draws the car's screen: the sensor dashboard, the streamed desktop display, or the Test
+     * mode screen. Desktop mode never falls back to anything else: when it can't start, the car
+     * screen shows a warning on a plain dark screen instead.
      */
-    private fun showCarUi() {
+    private fun showCarScreen() {
         val target = surface ?: return
         if (screenProjector != null || desktop != null) return
         stopDesktopRetry()
         when (CarSettings.carMode.value) {
             CarMode.DESKTOP -> startDesktop(target)
             CarMode.TEST -> startTestModeUi(target)
-            CarMode.CAR_UI -> startCarUi(target)
+            CarMode.DASHBOARD -> startDashboard(target)
         }
     }
 
-    private fun startCarUi(target: Surface) {
+    /** The sensor dashboard: speed, acceleration, gyroscope, and a tap away from GPS. */
+    private fun startDashboard(target: Surface) {
         val projector = ScreenProjector(this).also { screenProjector = it }
-        // The frame's density, not frameDensity: that stays the car's own, for the phone mirror.
-        projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { CarUi() }
+        projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { DashboardScreen() }
     }
 
     /** Test mode's dummy car screen: keeps video focus and the session alive while the phone tests APIs. */
@@ -535,7 +347,7 @@ class GearslipActivity : ComponentActivity(), Projection {
                     val restart = Runnable {
                         pendingDesktopStart = null
                         if (surface === targetSurface && CarSettings.desktopMode.value &&
-                            desktop == null && screenProjector == null && !PhoneMirror.active.value
+                            desktop == null && screenProjector == null
                         ) {
                             startDesktop(targetSurface)
                         }
@@ -554,7 +366,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     /**
      * Tries the desktop display on the encoder's surface. When Shizuku isn't running and
      * allowed, a shell doesn't answer, or the launcher doesn't come up, the car screen gets the
-     * fallback warning instead - never the car UI. Without Shizuku the fallback keeps checking
+     * fallback warning instead. Without Shizuku the fallback keeps checking
      * and starts desktop mode by itself as soon as Shizuku is ready.
      */
     private fun startDesktop(target: Surface, plan: DesktopLaunchPlan? = null) {
@@ -620,8 +432,8 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     /**
-     * Desktop mode's car buttons become Android system events instead of acting on Gearslip's
-     * car UI: media keys drive the phone's media session, voice opens the system assistant,
+     * Desktop mode's car buttons become Android system events: media keys drive the phone's
+     * media session, voice opens the system assistant,
      * call keys go to Telecom, and Back, Home, D-pad, knob and the launcher keys stay on the
      * streamed display. Runs on the main thread, in the order the keys arrived.
      */
@@ -671,7 +483,7 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     /**
      * Desktop mode's fallback screen: the warning takes the whole car screen on a plain dark
-     * background, with no Gearslip car UI behind it. Waiting for Shizuku reads Shizuku's live
+     * background. Waiting for Shizuku reads Shizuku's live
      * state so the message changes as the driver installs, starts or allows it; once ready the
      * poll in [watchShizukuForDesktop] starts desktop mode without reconnecting.
      */
@@ -763,29 +575,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         display.stop()
     }
 
-    /**
-     * Sends a head-unit touch to the phone. Anything landing on the mirror's letterbox padding
-     * maps to nothing on the phone and is dropped rather than clamped onto a screen edge.
-     */
-    private fun relayTouch(action: Int, x: Float, y: Float) {
-        val point = PhoneMirror.mapToPhone(this, x, y)
-        if (point == null) {
-            // The letterbox bars belong to no window, which makes them a safe way back: a tap
-            // on the padding leaves the mirror and returns the car to Gearslip's own UI.
-            if (action == MotionEvent.ACTION_UP) PhoneMirror.requestStop()
-            return
-        }
-        val relay = TouchRelayService.instance ?: return
-        when (action) {
-            MotionEvent.ACTION_DOWN -> relay.down(point.x, point.y)
-            MotionEvent.ACTION_MOVE -> relay.move(point.x, point.y)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> relay.up(point.x, point.y)
-        }
-    }
-
     private fun handleIntent(intent: Intent?) {
-        // Debug builds only: opens the audio choice for a look, without turning down a real prompt.
-        if (BuildConfig.DEBUG && intent?.getBooleanExtra("show_audio_choice", false) == true) offerBluetooth.value = true
         if (intent?.action == com.github.trunone.gearslipdesktop.wireless.WirelessAuto.ACTION_CAR_NEARBY) {
             stepAsideOnVideo = !shownOnPhone
             connectToNearbyCar(intent.getStringExtra(com.github.trunone.gearslipdesktop.wireless.WirelessAuto.EXTRA_ADDRESS))
@@ -1007,7 +797,6 @@ class GearslipActivity : ComponentActivity(), Projection {
         )
         this.runner = runner
         worker = Thread { runner.run() }.apply { name = "gearslip"; start() }
-        holdLocation()
     }
 
     /** A wireless session: the same runner, on the socket [WirelessLink] opened to the car. */
@@ -1033,21 +822,6 @@ class GearslipActivity : ComponentActivity(), Projection {
         )
         this.runner = runner
         worker = Thread { runner.run() }.apply { name = "gearslip"; start() }
-        holdLocation()
-    }
-
-    /** Whether this session holds [com.github.trunone.gearslipdesktop.host.LocationKeepAlive]. */
-    private var holdingLocation = false
-
-    /**
-     * Android lets a foreground service started from the background use location only in the few
-     * seconds after one of the app's screens opens. The car just opened this one, so take the
-     * location service now: a map bound later, with the phone already locked, got no position.
-     */
-    private fun holdLocation() {
-        if (holdingLocation) return
-        holdingLocation = true
-        com.github.trunone.gearslipdesktop.host.LocationKeepAlive.acquire(this) {}
     }
 
     private fun describe(accessory: UsbAccessory) {
@@ -1069,10 +843,6 @@ class GearslipActivity : ComponentActivity(), Projection {
         wirelessSocket = null
         if (stopWireless) com.github.trunone.gearslipdesktop.wireless.WirelessLink.stop(this)
         runner = null
-        if (holdingLocation) {
-            holdingLocation = false
-            com.github.trunone.gearslipdesktop.host.LocationKeepAlive.release(this)
-        }
     }
 
     // --- Projection ---------------------------------------------------------------------
@@ -1085,7 +855,7 @@ class GearslipActivity : ComponentActivity(), Projection {
      */
     private fun stepAside() {
         stepAsideOnVideo = false
-        if (offerBluetooth.value || micBlockedNotice.value || approvingCar != null) return
+        if (approvingCar != null) return
         // Test mode is driven from the phone's API test pages, so Gearslip stays in front there.
         if (CarSettings.carMode.value == CarMode.TEST) {
             GearslipLog.i("test mode - keeping GearslipDesktop on the phone for the API test pages")
@@ -1102,10 +872,9 @@ class GearslipActivity : ComponentActivity(), Projection {
             frameHeight = height
             frameDensity = densityDpi
             this.frameRate = frameRate
-            CarEnvironment.frameRate = frameRate
             CarEnvironment.setDisplay(width, height, densityDpi)
             CarEnvironment.start(this)
-            showCarUi()
+            showCarScreen()
             if (stepAsideOnVideo) stepAside()
             CarKeys.focusSink = { code, down ->
                 runOnUiThread {
@@ -1121,9 +890,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         // driver feels, while the work it jumps ahead of can wait a frame.
         mainHandler.postAtFrontOfQueue {
             val display = desktop
-            // Mirroring drives one phone touch at a time, so it follows the first finger only.
-            if (PhoneMirror.active.value) points.firstOrNull()?.let { relayTouch(action, it.x, it.y) }
-            else if (display != null && display.active) display.touch(action, actionIndex, points)
+            if (display != null && display.active) display.touch(action, actionIndex, points)
             else screenProjector?.dispatchTouch(action, actionIndex, points)
         }
     }
@@ -1133,10 +900,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     override fun onProjectionStopped() {
-        // Before the car UI goes, while the media connection is still up.
-        com.github.trunone.gearslipdesktop.car.CarServices.pausePhoneMedia()
         runOnUiThread {
-            PhoneMirror.requestStop()
             CarKeys.focusSink = null
             stopDesktop()
             screenProjector?.stop()

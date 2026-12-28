@@ -55,15 +55,6 @@ interface IShellService {
     // Why the last startAudio returned null, or null when it didn't.
     String audioError() = 10;
 
-    // Takes navigation voice (Waze, Google Maps, any map app) off the phone's speaker, as Android
-    // Auto does, and hands back the read end of a pipe of it as 16-bit PCM. Null when it can't.
-    ParcelFileDescriptor startGuidance(int sampleRate, int channels) = 11;
-
-    void stopGuidance() = 12;
-
-    // Why the last startGuidance returned null, or null when it didn't.
-    String guidanceError() = 13;
-
     // Packages of apps the phone used most recently, newest first, through the shell's usage access.
     List<String> recentPackages() = 19;
 }

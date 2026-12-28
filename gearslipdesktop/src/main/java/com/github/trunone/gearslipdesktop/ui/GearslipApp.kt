@@ -43,11 +43,11 @@ import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.CertProvider
 import com.github.trunone.gearslipdesktop.CarApi
 
-private enum class Screen { HOME, LOGS, CAR_PREVIEW, CERT_SETUP, SETUP_GUIDE, HELP, RECOMMENDED_APPS, CAR_GROUP, SAVED_PLACES, API_TEST }
+private enum class Screen { HOME, LOGS, CAR_PREVIEW, CERT_SETUP, SETUP_GUIDE, HELP, CAR_GROUP, API_TEST }
 
 /** Three screens and a back stack of depth one: no navigation library needed. */
 @Composable
-fun GearslipApp(onDisconnect: () -> Unit, onRequestCallScreening: () -> Unit) {
+fun GearslipApp(onDisconnect: () -> Unit) {
     val context = LocalContext.current
     val needsCertSetup = remember {
         !AppSettings.hasSkippedCertSetup(context) && !CertProvider.hasAnyCert(context)
@@ -70,7 +70,7 @@ fun GearslipApp(onDisconnect: () -> Unit, onRequestCallScreening: () -> Unit) {
     var apiTest by rememberSaveable { mutableStateOf(CarApi.VIDEO) }
     BackHandler(enabled = screen != Screen.HOME) {
         screen = when (screen) {
-            Screen.RECOMMENDED_APPS, Screen.API_TEST -> Screen.CAR_GROUP
+            Screen.API_TEST -> Screen.CAR_GROUP
             // The same place their own back arrows go: Home or Settings, whichever opened them.
             Screen.HELP, Screen.LOGS, Screen.CAR_PREVIEW -> backTo
             Screen.CERT_SETUP -> if (AppSettings.hasSeenPermissionsSetup(context)) Screen.HOME else Screen.SETUP_GUIDE
@@ -125,30 +125,18 @@ fun GearslipApp(onDisconnect: () -> Unit, onRequestCallScreening: () -> Unit) {
                     onOpenCarPreview = { backTo = Screen.HOME; screen = Screen.CAR_PREVIEW },
                     onOpenLogs = { backTo = Screen.HOME; screen = Screen.LOGS },
                     onDisconnect = onDisconnect,
-                    onOpenCarGroup = {
-                        if (it == CarGroup.PLACES) {
-                            screen = Screen.SAVED_PLACES
-                        } else {
-                            carGroup = it; screen = Screen.CAR_GROUP
-                        }
-                    },
+                    onOpenCarGroup = { carGroup = it; screen = Screen.CAR_GROUP },
                 )
                 Screen.CAR_GROUP -> CarGroupScreen(
                     carGroup,
                     onBack = { screen = Screen.HOME },
-                    onOpenRecommendedApps = { screen = Screen.RECOMMENDED_APPS },
                     onReplayTutorial = { screen = Screen.SETUP_GUIDE },
                     onOpenApiTest = { apiTest = it; screen = Screen.API_TEST },
                 )
                 Screen.API_TEST -> CarApiTestScreen(apiTest, onBack = { screen = Screen.CAR_GROUP })
                 Screen.LOGS -> LogsScreen(onBack = { screen = backTo })
-                Screen.RECOMMENDED_APPS -> RecommendedAppsScreen(onBack = { screen = Screen.CAR_GROUP })
-                Screen.SAVED_PLACES -> SavedPlacesScreen(onBack = { screen = Screen.HOME })
                 Screen.CAR_PREVIEW -> CarPreviewScreen(onBack = { screen = backTo })
-                Screen.HELP -> HelpScreen(
-                    onBack = { screen = backTo },
-                    onRequestCallScreening = onRequestCallScreening,
-                )
+                Screen.HELP -> HelpScreen(onBack = { screen = backTo })
                 Screen.CERT_SETUP -> CertSetupScreen(
                     onDone = {
                         screen = if (AppSettings.hasSeenPermissionsSetup(context)) Screen.HOME else Screen.SETUP_GUIDE
@@ -156,13 +144,9 @@ fun GearslipApp(onDisconnect: () -> Unit, onRequestCallScreening: () -> Unit) {
                 )
                 Screen.SETUP_GUIDE -> SetupChecklistScreen(
                     onOpenCertSetup = { screen = Screen.CERT_SETUP },
-                    onRequestCallScreening = onRequestCallScreening,
                     onDone = { screen = Screen.HOME },
                 )
             }
         }
-        // A car keyboard is open: offer the phone's own, for a passenger. In the car preview it is
-        // the only keyboard, since the preview draws none of its own.
-        PhoneTypingBar()
     }
 }

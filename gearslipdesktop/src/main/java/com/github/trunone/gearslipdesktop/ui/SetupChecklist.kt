@@ -69,27 +69,13 @@ import com.github.trunone.gearslipdesktop.AppSettings
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.CertProvider
 import com.github.trunone.gearslipdesktop.R
-import com.github.trunone.gearslipdesktop.call.CarCalls
 import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
-import com.github.trunone.gearslipdesktop.car.Prefetch
-import com.github.trunone.gearslipdesktop.host.AndroidAuto
-import com.github.trunone.gearslipdesktop.speech.SpeechModels
 import com.github.trunone.gearslipdesktop.update.UpdateChecker
 
-/** The Calls step: who's calling, the contacts, answering and dialling, and the car's Bluetooth for pairing. */
-private val CALLS = arrayOf(
-    Manifest.permission.READ_PHONE_STATE,
-    Manifest.permission.READ_CALL_LOG,
-    Manifest.permission.READ_CONTACTS,
-    Manifest.permission.ANSWER_PHONE_CALLS,
-    Manifest.permission.CALL_PHONE,
-    Manifest.permission.BLUETOOTH_CONNECT,
-)
 private val LOCATION = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-private val MIC = arrayOf(Manifest.permission.RECORD_AUDIO)
 
-/** What Gearslip itself needs to find and talk to the car: no calls or messages in desktop mode. */
+/** What Gearslip itself needs to find and talk to the car. */
 private fun nearbyPermissions(): Array<String> = buildList {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_CONNECT)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.NEARBY_WIFI_DEVICES)
@@ -100,18 +86,20 @@ private fun allowed(context: Context, vararg permissions: String) =
     permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
 /** Android Auto's package, when it's installed and still switched on. */
-private fun activeAndroidAuto(context: Context): String? =
-    AndroidAuto.installedPackage(context)?.takeIf { AndroidAuto.isActive(context, it) }
+private fun activeAndroidAuto(context: Context): String? = runCatching {
+    val pkg = "com.google.android.projection.gearhead"
+    val info = context.packageManager.getApplicationInfo(pkg, 0)
+    if (info.enabled) pkg else null
+}.getOrNull()
 
 /** The steps a first drive needs, in the order the footer counts them. */
-private enum class Needed { CERT, ANDROID_AUTO, CALLS, LOCATION }
+private enum class Needed { CERT, ANDROID_AUTO, LOCATION }
 
 /** Setup's pages, in order. */
 private enum class Page(val title: Int) {
     MODE(R.string.setup_page_mode),
     CERT(R.string.setup_page_cert),
     PERMISSIONS(R.string.setup_page_permissions),
-    AUDIO(R.string.setup_page_audio),
     SETTINGS(R.string.setup_page_settings),
 }
 
@@ -128,7 +116,7 @@ private var lastPage = Page.MODE
  * granted in Android's own settings ticks off here too.
  */
 @Composable
-fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onRequestCallScreening: () -> Unit, onDone: () -> Unit) {
+fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val c = introColors()
 
@@ -140,11 +128,7 @@ fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onRequestCallScreening: ()
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val permissionAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.any { it }) {
-            Prefetch.warm(context, force = true)
-            CarCalls.start(context)
-        }
+    val permissionAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         tick++
     }
     val ask = { permissions: Array<String> -> permissionAsk.launch(permissions) }
@@ -155,22 +139,15 @@ fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onRequestCallScreening: ()
         lastPage = to
     }
 
-    val usbAudio by CarSettings.pipeAudio.collectAsState()
-    val desktop by CarSettings.desktopMode.collectAsState()
+    val carMode by CarSettings.carMode.collectAsState()
     // Re-read on each tick; the reads are cheap system lookups.
     val hasCert = remember(tick) { CertProvider.hasAnyCert(context) }
     val androidAuto = remember(tick) { activeAndroidAuto(context) }
-    val calls = remember(tick) { allowed(context, *CALLS) }
     val location = remember(tick) { allowed(context, *LOCATION) }
-    // The microphone is only for voice and music through Gearslip, so it isn't counted here.
-    // In desktop mode the calls, contacts and map permissions are the phone's own apps' to ask.
     val needed = buildList {
         if (!hasCert) add(Needed.CERT)
         if (androidAuto != null) add(Needed.ANDROID_AUTO)
-        if (!desktop) {
-            if (!calls) add(Needed.CALLS)
-            if (!location) add(Needed.LOCATION)
-        }
+        if (carMode == CarMode.DASHBOARD && !location) add(Needed.LOCATION)
     }
     val next = needed.firstOrNull()
 
@@ -217,8 +194,7 @@ fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onRequestCallScreening: ()
                 when (page) {
                     Page.MODE -> ModePage()
                     Page.CERT -> CertPage(c, hasCert, androidAuto == null, next, onOpenCertSetup, openAndroidAuto)
-                    Page.PERMISSIONS -> PermissionsPage(c, tick, calls, location, next, onRequestCallScreening, ask, desktop)
-                    Page.AUDIO -> AudioPage(c, tick, usbAudio, desktop)
+                    Page.PERMISSIONS -> PermissionsPage(c, tick, location, next, ask, carMode)
                     Page.SETTINGS -> SettingsPage(c, tick) { tick++ }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -300,9 +276,9 @@ internal fun PageBar(c: IntroColors, current: Int, count: Int) {
 }
 
 /**
- * Which screen the car gets: Gearslip's own car UI, desktop mode streaming the phone's
- * launcher, or Test mode for driving the car's APIs from the phone. Choosing one saves it at
- * once and the rest of setup only asks for that mode's needs.
+ * Which screen the car gets: the sensor Dashboard, desktop mode streaming the phone's own
+ * screen and apps, or Test mode for driving the car's APIs from the phone. Choosing one saves
+ * it at once and the rest of setup only asks for that mode's needs.
  */
 @Composable
 private fun ModePage() {
@@ -314,10 +290,10 @@ private fun ModePage() {
         modifier = Modifier.padding(horizontal = 4.dp),
     )
     AudioCard(
-        stringResource(R.string.setup_mode_car_ui), null,
-        stringResource(R.string.setup_mode_car_ui_body),
-        selected = carMode == CarMode.CAR_UI,
-    ) { CarSettings.setCarMode(CarMode.CAR_UI) }
+        stringResource(R.string.car_screen_mode_dashboard), null,
+        stringResource(R.string.setup_mode_dashboard_body),
+        selected = carMode == CarMode.DASHBOARD,
+    ) { CarSettings.setCarMode(CarMode.DASHBOARD) }
     AudioCard(
         stringResource(R.string.car_desktop_mode), null,
         stringResource(R.string.setup_mode_desktop_body),
@@ -356,124 +332,47 @@ private fun CertPage(
     Notice(c)
 }
 
-/** What the drive needs from the phone, then the extras, which all work later too. */
+/** What connecting and the Dashboard's phone-GPS fallback need from the phone. */
 @Composable
 private fun PermissionsPage(
-    c: IntroColors, tick: Int, calls: Boolean, location: Boolean, next: Needed?,
-    onRequestCallScreening: () -> Unit, ask: (Array<String>) -> Unit, desktop: Boolean,
+    c: IntroColors, tick: Int, location: Boolean, next: Needed?,
+    ask: (Array<String>) -> Unit, carMode: CarMode,
 ) {
     val context = LocalContext.current
-    val mic = remember(tick) { allowed(context, *MIC) }
-    val messages = remember(tick) { hasNotificationAccess(context) }
-    val calendar = remember(tick) { allowed(context, Manifest.permission.READ_CALENDAR) }
     val notifications = remember(tick) { allowed(context, Manifest.permission.POST_NOTIFICATIONS) }
-    val screening = remember(tick) { hasCallScreeningRole(context) }
     val nearby = remember(tick) { allowed(context, *nearbyPermissions()) }
     val allowedLine = stringResource(R.string.setup_allowed)
     val done = stringResource(R.string.setup_done)
     val allow = stringResource(R.string.guide_allow)
 
     GroupLabel(c, stringResource(R.string.setup_for_drive), first = true)
-    if (desktop) {
-        // Desktop mode runs the phone's own apps on the car display: only finding the car needs
-        // Gearslip itself to hold a permission here.
-        Step(
-            c, done = nearby, current = false,
-            title = stringResource(R.string.perm_nearby), doneLine = allowedLine,
-            body = stringResource(R.string.perm_nearby_why), action = allow to { ask(nearbyPermissions()) },
-        )
-    } else {
-        Step(
-            c, done = calls, current = next == Needed.CALLS,
-            title = stringResource(R.string.guide_calls_title).removeSuffix("."), doneLine = allowedLine,
-            body = stringResource(R.string.guide_calls_body), action = allow to { ask(CALLS) },
-        )
+    Step(
+        c, done = nearby, current = false,
+        title = stringResource(R.string.perm_nearby), doneLine = allowedLine,
+        body = stringResource(R.string.perm_nearby_why), action = allow to { ask(nearbyPermissions()) },
+    )
+    if (carMode == CarMode.DASHBOARD) {
         Step(
             c, done = location, current = next == Needed.LOCATION,
             title = stringResource(R.string.guide_location_title).removeSuffix("."), doneLine = allowedLine,
             body = stringResource(R.string.guide_location_body), action = allow to { ask(LOCATION) },
         )
-        Step(
-            c, done = mic, current = false,
-            title = stringResource(R.string.guide_mic_title).removeSuffix("."), doneLine = allowedLine,
-            body = stringResource(R.string.guide_mic_body), action = allow to { ask(MIC) },
-        )
     }
 
     GroupLabel(c, stringResource(R.string.setup_extras))
     Text(stringResource(R.string.setup_more_note), color = c.onVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
-    if (!desktop) Step(
-        c, messages, false, stringResource(R.string.guide_messages_title).removeSuffix("."), done,
-        stringResource(R.string.guide_messages_body),
-        stringResource(R.string.guide_open_notification_access) to { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-    )
-    if (!desktop) Step(
-        c, calendar, false, stringResource(R.string.guide_calendar_title).removeSuffix("."), done,
-        stringResource(R.string.guide_calendar_body),
-        allow to { ask(arrayOf(Manifest.permission.READ_CALENDAR)) },
-    )
     Step(
         c, notifications, false, stringResource(R.string.guide_notifications_title).removeSuffix("."), done,
         stringResource(R.string.guide_notifications_body),
         allow to { ask(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) },
     )
-    if (!desktop) Step(
-        c, screening, false, stringResource(R.string.guide_answer_title).removeSuffix("."), done,
-        stringResource(R.string.guide_answer_body),
-        stringResource(R.string.guide_set_up) to onRequestCallScreening,
-    )
-}
-
-/** The voice download, then where the car's sound goes and what music through Gearslip needs. */
-@Composable
-private fun AudioPage(c: IntroColors, tick: Int, usbAudio: Boolean, desktop: Boolean) {
-    val context = LocalContext.current
-    // The same states the status line under the button reads, so the tick and the line agree.
-    val voice = SpeechModels.RECOMMENDED.map { SpeechModels.state(it).collectAsState().value }.all { it == SpeechModels.State.Ready }
-    val projectMedia = remember(tick) { hasProjectMediaOp(context) }
-    val readable = remember(tick) { allowed(context, Manifest.permission.WRITE_SECURE_SETTINGS) }
-    val shizukuRoute = CarSettings.shizukuAudio.collectAsState().value
-    val shizukuState by com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.state.collectAsState()
-    val done = stringResource(R.string.setup_done)
-
-    // Voice commands are Gearslip's car UI; desktop mode uses the phone's own assistant apps.
-    if (!desktop) {
-        GroupLabel(c, stringResource(R.string.setup_group_voice), first = true)
+    if (carMode == CarMode.DESKTOP) {
+        val shizukuState by com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.state.collectAsState()
         Step(
-            c, voice, false, stringResource(R.string.guide_voice_title).removeSuffix("."), done,
-            stringResource(R.string.guide_voice_body, SpeechModels.RECOMMENDED.sumOf { it.downloadMb }),
-            stringResource(R.string.guide_download_voice) to { SpeechModels.downloadRecommended(context) },
-        ) { VoiceDownloadStatus() }
-    }
-    GroupLabel(c, stringResource(R.string.setup_group_sound), first = desktop)
-    Step(
-        c,
-        done = if (desktop) {
-            shizukuState == com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.State.READY
-        } else {
-            CarSettings.pipeAudioChosen
-        },
-        current = false,
-        title = stringResource(if (desktop) R.string.guide_audio_desktop_title else R.string.guide_audio_title).removeSuffix("."),
-        doneLine = null,
-        body = stringResource(if (desktop) R.string.guide_audio_desktop_body else R.string.guide_audio_body),
-        wide = { AudioChoice() },
-    )
-    // Through Gearslip without Shizuku: two grants over adb. With Shizuku, its button under the
-    // choice above does both, so they'd only repeat it. Desktop mode is Shizuku-only.
-    if (!desktop && usbAudio && !shizukuRoute) {
-        Step(
-            c, projectMedia, false, stringResource(R.string.guide_audio_prompt_title).removeSuffix("."), done,
-            stringResource(R.string.guide_audio_prompt_body),
+            c, shizukuState == com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.State.READY, false,
+            stringResource(R.string.guide_audio_desktop_title).removeSuffix("."), null,
+            stringResource(R.string.guide_audio_desktop_body),
         ) {
-            CopyableCommand("adb shell appops set ${BuildConfig.APPLICATION_ID} PROJECT_MEDIA allow")
-            ShizukuGrantButton()
-        }
-        Step(
-            c, readable, false, stringResource(R.string.guide_readable_title).removeSuffix("."), done,
-            stringResource(R.string.guide_readable_body),
-        ) {
-            CopyableCommand("adb shell pm grant ${BuildConfig.APPLICATION_ID} android.permission.WRITE_SECURE_SETTINGS")
             ShizukuGrantButton()
         }
     }

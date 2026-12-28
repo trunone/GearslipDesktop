@@ -9,7 +9,7 @@ class CarModeTest {
     private val context = InMemoryContext()
 
     @Test
-    fun oldDesktopFlagMigratesToCarMode() {
+    fun oldDesktopFlagMigratesToDashboardOrDesktop() {
         CarSettings.init(context)
         assertEquals(CarMode.DESKTOP, CarSettings.carMode.value)
         assertTrue(CarSettings.desktopMode.value)
@@ -18,9 +18,20 @@ class CarModeTest {
         context.stored["car_desktop_mode"] = "false"
         context.stored.remove("car_mode")
         CarSettings.init(context)
-        assertEquals(CarMode.CAR_UI, CarSettings.carMode.value)
+        assertEquals(CarMode.DASHBOARD, CarSettings.carMode.value)
         assertFalse(CarSettings.desktopMode.value)
         assertFalse(CarSettings.testMode.value)
+    }
+
+    @Test
+    fun savedCarUiModeMigratesToDashboard() {
+        context.stored["car_mode"] = "CAR_UI"
+        context.stored["car_desktop_mode"] = "false"
+        CarSettings.init(context)
+        assertEquals(CarMode.DASHBOARD, CarSettings.carMode.value)
+        assertFalse(CarSettings.desktopMode.value)
+        assertFalse(CarSettings.testMode.value)
+        assertEquals(CarMode.DASHBOARD.name, context.stored["car_mode"])
     }
 
     @Test
@@ -34,30 +45,52 @@ class CarModeTest {
     }
 
     @Test
-    fun testModePersistsAndTurnsOffNormalAudioPipes() {
+    fun testModePersistsAndTurnsOffDesktopAndShizukuAudio() {
         CarSettings.init(context)
         CarSettings.setCarMode(CarMode.TEST)
         assertEquals(CarMode.TEST, CarSettings.carMode.value)
         assertFalse(CarSettings.desktopMode.value)
         assertTrue(CarSettings.testMode.value)
-        assertFalse(CarSettings.pipesNow)
         assertFalse(CarSettings.audioThroughShizuku())
         assertEquals(CarMode.TEST.name, context.stored["car_mode"])
         assertEquals("false", context.stored["car_desktop_mode"])
 
         CarSettings.init(context)
         assertEquals(CarMode.TEST, CarSettings.carMode.value)
-        assertFalse(CarSettings.pipesNow)
+        assertFalse(CarSettings.audioThroughShizuku())
+    }
+
+    @Test
+    fun onlyDesktopModeUsesShizukuAudio() {
+        CarSettings.init(context)
+        CarSettings.setCarMode(CarMode.DASHBOARD)
+        assertFalse(CarSettings.audioThroughShizuku())
+        CarSettings.setCarMode(CarMode.DESKTOP)
+        assertTrue(CarSettings.audioThroughShizuku())
+        CarSettings.setCarMode(CarMode.TEST)
+        assertFalse(CarSettings.audioThroughShizuku())
     }
 
     @Test
     fun desktopModeSwitchStillWorksForExistingCallers() {
         CarSettings.init(context)
         CarSettings.setDesktopMode(false)
-        assertEquals(CarMode.CAR_UI, CarSettings.carMode.value)
+        assertEquals(CarMode.DASHBOARD, CarSettings.carMode.value)
+        assertFalse(CarSettings.desktopMode.value)
         CarSettings.setDesktopMode(true)
         assertEquals(CarMode.DESKTOP, CarSettings.carMode.value)
         assertTrue(CarSettings.desktopMode.value)
         assertFalse(CarSettings.testMode.value)
+    }
+
+    @Test
+    fun dashboardUnitsPersistAndChooseSpeedUnits() {
+        CarSettings.init(context)
+        CarSettings.setUnits(Units.IMPERIAL)
+        assertTrue(CarSettings.imperial())
+        CarSettings.init(context)
+        assertEquals(Units.IMPERIAL, CarSettings.units.value)
+        CarSettings.setUnits(Units.METRIC)
+        assertFalse(CarSettings.imperial())
     }
 }

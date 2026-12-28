@@ -19,7 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.trunone.gearslipdesktop.R
 
-/** What the car shows while connected in Test mode: no Car UI or desktop, controls are on the phone. */
+/** What the car shows while connected in Test mode: no Dashboard or desktop, controls are on the phone. */
 @Composable
 internal fun ApiTestModeScreen() {
     val scheme = darkColorScheme()

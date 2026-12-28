@@ -60,4 +60,79 @@ class CarDataTest {
         assertEquals("Clio", CarData.model?.name)
         assertNull(CarData.model?.year)
     }
+
+    @Test fun `accelerometer and gyroscope decode milli units with signs`() {
+        CarData.onEvent(
+            batch(
+                CarData.ACCEL,
+                Protobuf.varintField(1, 1_180) + Protobuf.varintField(2, -390) + Protobuf.varintField(3, 9_810),
+            ) + batch(
+                CarData.GYRO,
+                Protobuf.varintField(1, 35) + Protobuf.varintField(2, -17) + Protobuf.varintField(3, 209),
+            ),
+        )
+        val s = CarData.state.value
+        val accel = s.accel!!
+        assertEquals(1.18f, accel.x, 0.0001f)
+        assertEquals(-0.39f, accel.y, 0.0001f)
+        assertEquals(9.81f, accel.z, 0.0001f)
+        val gyro = s.gyro!!
+        assertEquals(0.035f, gyro.x, 0.0001f)
+        assertEquals(-0.017f, gyro.y, 0.0001f)
+        assertEquals(0.209f, gyro.z, 0.0001f)
+        assertTrue(s.updatedAt.keys.containsAll(listOf(CarData.ACCEL, CarData.GYRO)))
+    }
+
+    @Test fun `gps satellites decode counts, fix use and sky positions`() {
+        val sat5 = Protobuf.varintField(1, 5) + Protobuf.varintField(2, 42_000) + Protobuf.varintField(3, 1) +
+            Protobuf.varintField(4, 62_000) + Protobuf.varintField(5, 45_000)
+        val sat7 = Protobuf.varintField(1, 7) + Protobuf.varintField(2, 30_000) + Protobuf.varintField(3, 0)
+        CarData.onEvent(
+            batch(
+                CarData.SATELLITES,
+                Protobuf.varintField(1, 9) + Protobuf.varintField(2, 13) +
+                    Protobuf.bytesField(3, sat5) + Protobuf.bytesField(3, sat7),
+            ),
+        )
+        val sats = CarData.state.value.satellites!!
+        assertEquals(9, sats.inUse)
+        assertEquals(13, sats.inView)
+        assertEquals(2, sats.satellites.size)
+        val first = sats.satellites[0]
+        assertEquals(5, first.prn)
+        assertEquals(42f, first.snr!!, 0.001f)
+        assertTrue(first.usedInFix)
+        assertEquals(62f, first.azimuthDeg!!, 0.001f)
+        assertEquals(45f, first.elevationDeg!!, 0.001f)
+        assertNull(first.constellation)
+        val second = sats.satellites[1]
+        assertEquals(7, second.prn)
+        assertFalse(second.usedInFix)
+        assertNull(second.azimuthDeg)
+        assertNull(second.elevationDeg)
+    }
+
+    @Test fun `satellite counts fall back to the list when the header omits them`() {
+        val used = Protobuf.varintField(1, 3) + Protobuf.varintField(3, 1) + Protobuf.varintField(4, 10_000) + Protobuf.varintField(5, 50_000)
+        val unused = Protobuf.varintField(1, 4) + Protobuf.varintField(3, 0) + Protobuf.varintField(4, 20_000) + Protobuf.varintField(5, 20_000)
+        CarData.onEvent(batch(CarData.SATELLITES, Protobuf.bytesField(3, used) + Protobuf.bytesField(3, unused)))
+        val sats = CarData.state.value.satellites!!
+        assertEquals(1, sats.inUse)
+        assertEquals(2, sats.inView)
+    }
+
+    @Test fun `offered sensors are remembered while values update and cleared on disconnect`() {
+        CarData.onDiscovered(listOf(3, 19, 20, 21))
+        assertEquals(setOf(3, 19, 20, 21), CarData.state.value.offeredSensors)
+        CarData.onEvent(batch(CarData.SPEED, Protobuf.varintField(1, 10_000)))
+        assertEquals(setOf(3, 19, 20, 21), CarData.state.value.offeredSensors)
+        assertEquals(10f, CarData.state.value.speedMps!!, 0.001f)
+        CarData.clear()
+        val empty = CarData.state.value
+        assertNull(empty.speedMps)
+        assertNull(empty.accel)
+        assertNull(empty.gyro)
+        assertNull(empty.satellites)
+        assertTrue(empty.offeredSensors.isEmpty())
+    }
 }

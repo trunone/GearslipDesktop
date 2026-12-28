@@ -2,7 +2,6 @@ package com.github.trunone.gearslipdesktop
 
 import android.content.Context
 import android.os.PowerManager
-import androidx.car.app.CarToast
 
 /**
  * Eases the video off when the phone gets hot. A phone in a dash mount, charging, in the sun, with
@@ -27,8 +26,6 @@ internal class HotPhone(
     /** Whether this drive ran hot at all, for the session report. */
     @Volatile var ranHot = false
         private set
-
-    private var toldDriver = false
 
     fun start() {
         runCatching { power?.addThermalStatusListener(context.mainExecutor, listener) }
@@ -67,10 +64,6 @@ internal class HotPhone(
         ranHot = true
         if (video.bitRate > newCap) video.setBitRate(newCap)
         log.w("phone heat: status $status - bitrate capped at ${newCap / 1000} kbps")
-        if (!toldDriver) {
-            toldDriver = true
-            com.github.trunone.gearslipdesktop.car.CarToasts.show(this, context.getString(R.string.hot_phone_toast), CarToast.LENGTH_LONG)
-        }
     }
 
     private companion object {

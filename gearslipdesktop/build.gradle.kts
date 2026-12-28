@@ -95,8 +95,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // Its own package, so a debug build installs beside the release one instead of over it.
-        // Signed with the release key when it's here: both builds declare the car template
-        // permission, and Android refuses a second app declaring it under a different key.
+        // Signed with the release key when it's here, so it can update the release install.
         debug {
             applicationIdSuffix = ".dev"
             signingConfigs.findByName("release")?.let { signingConfig = it }
@@ -138,25 +137,15 @@ android {
         // Translations can lag behind English; missing strings fall back to English.
         disable += "MissingTranslation"
         // A string dropped from English can stay in a translation file until it is cleaned up,
-        // so that gap must not fail a build.
+        // so neither leftover translations nor their plurals may fail a build.
         warning += "ExtraTranslation"
+        disable += "MissingDefaultResource"
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-
-    defaultConfig {
-        // Speech-to-text (sherpa-onnx 1.13.8, static-link-onnxruntime build, in jniLibs) is the
-        // only native code. One APK for all three, since the updater takes the release's only APK;
-        // 32-bit x86 is left out, nothing that drives a car runs it.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-    }
-
-    // Compressed, the three copies cost a 33 MB download instead of 75 MB; the phone unpacks
-    // only its own at install.
-    packaging { jniLibs { useLegacyPackaging = true } }
 
     testOptions {
         // GearslipLog calls android.util.Log, which is a stub on the local JVM.
@@ -193,24 +182,10 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    // Used from the host side, not the app side: Gearslip renders other apps' templates rather
-    // than publishing its own, so this is here for the AIDL interfaces and the model classes
-    // their Bundleables deserialize into.
-    implementation(libs.androidx.car.app)
-    implementation(libs.androidx.car.app.projected)
-    implementation(libs.androidx.media)
-    // Document-start scripts, so the ad blocker hides ad slots before a page first paints.
-    implementation(libs.androidx.webkit)
-    // The map behind a place list (PlaceListMapTemplate), which the host draws, not the app.
-    implementation(libs.maplibre.android)
-    // Shizuku, Apache 2.0. Optional: everything works without it, it only skips setup steps.
+    // Shizuku, Apache 2.0. Optional: Desktop mode needs it for the display and the phone's sound.
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
-    // Lottie, Apache 2.0: plays the animated Meteocons weather icons in assets/meteocons (MIT).
-    implementation(libs.lottie.compose)
     testImplementation(libs.junit)
-    // Android's own org.json is a stub in unit tests; the real one parses Gearslip app screens there.
-    testImplementation(libs.org.json)
 }
 
 tasks.withType<KotlinJvmCompile>().configureEach {

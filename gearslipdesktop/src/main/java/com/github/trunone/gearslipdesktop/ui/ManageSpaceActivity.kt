@@ -1,6 +1,5 @@
 package com.github.trunone.gearslipdesktop.ui
 
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.github.trunone.gearslipdesktop.R
 import android.app.ActivityManager
@@ -37,18 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.github.trunone.gearslipdesktop.media.Lyrics
-import com.github.trunone.gearslipdesktop.speech.SpeechModels
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * The screen behind "Manage storage" on Gearslip's page in the phone's App info › Storage.
- * Clears each kind of stored data on its own: the lyrics cache, the voice models, old logs and
- * other temporary files. Some Android versions drop their own "Clear storage" button once an app
- * has this screen, so deleting everything is offered here too.
+ * The screen behind "Manage storage" on Gearslip's page in the phone's App info → Storage.
+ * Clears old logs and other temporary files on their own, and offers deleting everything too.
+ * Some Android versions drop their own "Clear storage" button once an app has this screen.
  *
  * The manifest names it in full: a relative name would be read against the installed package,
  * and the debug build's ".dev" package has no such class.
@@ -62,14 +58,11 @@ class ManageSpaceActivity : ComponentActivity() {
 }
 
 /** What each kind of stored data takes up, measured on a background thread. */
-private class Usage(val lyricsSongs: Int, val lyrics: Long, val voice: Long, val logs: Long, val other: Long) {
-    val total get() = lyrics + voice + logs + other
+private class Usage(val logs: Long, val other: Long) {
+    val total get() = logs + other
 }
 
 private fun File.size(): Long = walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-
-private fun lyricsDir(context: Context) = File(context.cacheDir, Lyrics.LYRICS_DIR)
-private fun voiceDir(context: Context) = File(context.filesDir, "speech")
 
 /** Every launch's log but the newest, which is the one this launch is still writing. */
 private fun oldLogs(context: Context): List<File> {
@@ -79,14 +72,11 @@ private fun oldLogs(context: Context): List<File> {
     return logs.drop(1) + listOfNotNull(File(context.cacheDir, "shared").takeIf { it.exists() })
 }
 
-/** The cache directory without the lyrics: downloaded updates, shared logs, spoken directions. */
+/** The cache directory without shared logs. */
 private fun otherCache(context: Context): List<File> =
-    context.cacheDir.listFiles()?.filter { it.name != Lyrics.LYRICS_DIR && it.name != "shared" }.orEmpty()
+    context.cacheDir.listFiles()?.filter { it.name != "shared" }.orEmpty()
 
 private fun measure(context: Context) = Usage(
-    lyricsSongs = lyricsDir(context).listFiles()?.size ?: 0,
-    lyrics = lyricsDir(context).size(),
-    voice = voiceDir(context).size(),
     logs = oldLogs(context).sumOf { it.size() },
     other = otherCache(context).sumOf { it.size() },
 )
@@ -129,25 +119,6 @@ private fun StorageScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SettingsCard {
-                StorageRow(
-                    stringResource(R.string.storage_lyrics),
-                    u?.let { pluralStringResource(R.plurals.storage_lyrics_detail, it.lyricsSongs, it.lyricsSongs, size(it.lyrics)) },
-                    enabled = (u?.lyrics ?: 0) > 0,
-                    action = stringResource(R.string.storage_clear),
-                ) { clear { Lyrics.clearCache(context) } }
-                SettingsDivider()
-                StorageRow(
-                    stringResource(R.string.storage_voice),
-                    u?.let { stringResource(R.string.storage_voice_detail, size(it.voice)) },
-                    enabled = (u?.voice ?: 0) > 0,
-                    action = stringResource(R.string.storage_remove),
-                ) {
-                    clear {
-                        voiceDir(context).deleteRecursively()
-                        SpeechModels.init(context)
-                    }
-                }
-                SettingsDivider()
                 StorageRow(
                     stringResource(R.string.storage_logs),
                     u?.let { stringResource(R.string.storage_logs_detail, size(it.logs)) },

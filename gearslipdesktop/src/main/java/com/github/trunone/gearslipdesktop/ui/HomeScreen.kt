@@ -4,7 +4,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.res.stringResource
 import com.github.trunone.gearslipdesktop.R
-import com.github.trunone.gearslipdesktop.speech.SpeechModels
 
 import androidx.compose.material3.LinearProgressIndicator
 
@@ -24,7 +23,6 @@ import android.content.Context
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.graphics.Color
 import com.github.trunone.gearslipdesktop.car.CarSettings
-import com.github.trunone.gearslipdesktop.car.BluetoothAudioCheck
 import android.provider.Settings
 import android.content.Intent
 import android.content.BroadcastReceiver
@@ -71,7 +69,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.SessionStatus
-import com.github.trunone.gearslipdesktop.notify.TestMessage
 
 @Composable
 fun HomeScreen(
@@ -107,12 +104,6 @@ fun HomeScreen(
                 ) {
                     Spacer(Modifier.height(16.dp))
                     StatusCard(status, onOpenCarGroup)
-                    if (live) BluetoothMissingCard()
-                    // The car's map and the voice models belong to Gearslip's car UI; desktop
-                    // mode runs the phone's own apps, which ask for what they need themselves.
-                    if (live && !desktopMode) BackgroundLocationCard()
-                    BluetoothAddressCard()
-                    if (!desktopMode) VoiceDownloadCard()
                     WhatsNewCard()
                     Spacer(Modifier.height(16.dp))
                     UpdateCard()
@@ -236,108 +227,6 @@ private fun HomeHeader() {
     }
 }
 
-/** Bluetooth audio is chosen, but the phone isn't connected to the car. See [BluetoothAudioCheck]. */
-@Composable
-private fun BluetoothMissingCard() {
-    val missing by BluetoothAudioCheck.missing.collectAsStateWithLifecycle()
-    val usb by CarSettings.pipeAudio.collectAsStateWithLifecycle()
-    val warn by CarSettings.bluetoothWarning.collectAsStateWithLifecycle()
-    if (!missing || usb || !warn) return
-    val context = LocalContext.current
-    // Yellow, not the theme's error red: music is missing, but nothing is broken. Material has no
-    // warning colour, so these are fixed amber tones for light and dark.
-    val dark = gearslipDark()
-    val container = warningContainer(dark)
-    val content = onWarningContainer(dark)
-    Spacer(Modifier.height(16.dp))
-    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.home_bt_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                stringResource(R.string.home_bt_body),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = content, contentColor = container),
-                onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                },
-                modifier = Modifier.padding(top = 4.dp),
-            ) { Text(stringResource(R.string.bluetooth_settings)) }
-        }
-    }
-}
-
-/**
- * Asks for "Allow all the time" location, shown only while a car is connected (issue #99).
- * Without it, a car that connects with the phone locked leaves the car's map without GPS
- * until Gearslip is opened. Once granted, the location service starts at once.
- */
-@Composable
-private fun BackgroundLocationCard() {
-    val context = LocalContext.current
-    var allowed by remember { mutableStateOf(com.github.trunone.gearslipdesktop.host.LocationKeepAlive.allowedInBackground(context)) }
-    var dismissed by remember { mutableStateOf(false) }
-    if (allowed || dismissed) return
-    fun recheck() {
-        allowed = com.github.trunone.gearslipdesktop.host.LocationKeepAlive.allowedInBackground(context)
-        if (allowed) com.github.trunone.gearslipdesktop.host.LocationKeepAlive.retry(context)
-    }
-    // On Android 11 and later this opens the app's location settings, where "Allow all the time" is.
-    val askBackground = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { recheck() }
-    // Android only offers all the time once the ordinary location permission is granted.
-    val askForeground = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result ->
-        if (result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true) {
-            askBackground.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        }
-    }
-    val dark = gearslipDark()
-    val container = warningContainer(dark)
-    val content = onWarningContainer(dark)
-    Spacer(Modifier.height(16.dp))
-    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.home_location_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.home_location_body), style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = content, contentColor = container),
-                    onClick = {
-                        val fine = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
-                            android.content.pm.PackageManager.PERMISSION_GRANTED
-                        if (fine) askBackground.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                        else askForeground.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
-                    },
-                ) { Text(stringResource(R.string.home_location_allow)) }
-                androidx.compose.material3.TextButton(
-                    colors = ButtonDefaults.textButtonColors(contentColor = content),
-                    onClick = { dismissed = true },
-                ) { Text(stringResource(R.string.home_location_not_now)) }
-            }
-        }
-    }
-}
-
-/** While the voice models download, how far along they are; nothing otherwise. */
-@Composable
-private fun VoiceDownloadCard() {
-    val progress by SpeechModels.progress.collectAsStateWithLifecycle()
-    val percent = progress ?: return
-    Spacer(Modifier.height(16.dp))
-    SettingsCard {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.home_voice_downloading, percent), style = MaterialTheme.typography.bodyLarge)
-            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
 @Composable
 private fun Arrow() = Icon(
     Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -435,7 +324,7 @@ private fun StatusCard(status: SessionStatus.Snapshot, onOpenCarGroup: (CarGroup
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) { Text(stringResource(R.string.status_cert_button), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
         }
-        // Wireless is the only way in from desktop mode; the cable button is for Car UI mode only.
+        // Wireless is the only way in from desktop mode; Dashboard and Test modes also use the cable.
         if (!live) {
             Spacer(Modifier.height(20.dp))
             WirelessButton()

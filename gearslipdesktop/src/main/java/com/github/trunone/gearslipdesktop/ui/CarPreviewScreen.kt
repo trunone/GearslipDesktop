@@ -28,7 +28,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,88 +40,73 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.GearslipLog
 import com.github.trunone.gearslipdesktop.ScreenProjector
 import com.github.trunone.gearslipdesktop.TouchPoint
 import com.github.trunone.gearslipdesktop.car.CarEnvironment
-import com.github.trunone.gearslipdesktop.car.CarUi
+import com.github.trunone.gearslipdesktop.car.CarMode
+import com.github.trunone.gearslipdesktop.car.CarSettings
+import com.github.trunone.gearslipdesktop.dashboard.DashboardDemo
+import com.github.trunone.gearslipdesktop.dashboard.DashboardScreen
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.desktop.desktopShizukuWarning
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 
 /**
- * Runs the real car UI on the bench and shows it on the phone.
- *
- * This is the same pipeline the car gets - a VirtualDisplay hosting a Presentation, driven by
- * the same [ScreenProjector] and fed the same touches - with a SurfaceView standing in for the
- * H.264 encoder. That matters for anything composited rather than drawn by Compose, such as the
- * SurfaceView a templated app draws its map into: if it appears here, it will reach the car.
- *
- * Debug affordance only. Nothing in the car session path goes through this screen.
+ * Shows the selected car screen on the phone using the same virtual-display pipeline the car gets.
+ * Desktop mode previews the real streamed display; Dashboard previews respond to touches (tap
+ * toggles Dashboard and GPS) and use simulated sensor/GPS data in debug builds and real data in
+ * release builds; Test mode previews its static screen.
  */
 @Composable
 fun CarPreviewScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val frame by remember { CarEnvironment.frame.also { CarEnvironment.applyDensity() } }.collectAsStateWithLifecycle()
-    // Tied to how the phone itself is held, not a button: turn it sideways and the preview goes
-    // fullscreen, turn it back and the phone's own chrome (the Back/title above the frame) returns.
     val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-    val previewSize by com.github.trunone.gearslipdesktop.car.CarSettings.previewSize.collectAsStateWithLifecycle()
-    val custom by com.github.trunone.gearslipdesktop.car.CarSettings.previewCustom.collectAsStateWithLifecycle()
+    val previewSize by CarSettings.previewSize.collectAsStateWithLifecycle()
+    val custom by CarSettings.previewCustom.collectAsStateWithLifecycle()
     val (width, height, density) = previewFrame(context, frame, previewSize, custom)
-
-    // The preview is something to watch, like a map on a dash mount, so the phone stays awake on
-    // it. Only here: the flag goes with this screen, and every other screen sleeps as usual.
-    val view = androidx.compose.ui.platform.LocalView.current
-    // Set during composition, before the car UI below warms the forecast.
-    remember { com.github.trunone.gearslipdesktop.car.Weather.previewOpen = true }
-    DisposableEffect(Unit) {
-        onDispose { com.github.trunone.gearslipdesktop.car.Weather.previewOpen = false }
-    }
+    val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
+    val desktopMode by CarSettings.desktopMode.collectAsStateWithLifecycle()
+    val carMode by CarSettings.carMode.collectAsStateWithLifecycle()
+    val testMode = carMode == CarMode.TEST
 
-    // A launcher already shows the car UI on this screen, and two of it can't run at once.
-    val launcher by com.github.trunone.gearslipdesktop.car.LauncherMode.active.collectAsStateWithLifecycle()
-    // With desktop mode on, the car gets the streamed launcher display instead of the car UI, so
-    // the preview shows that (see [DesktopPreviewFrame]) rather than a car UI the car won't get.
-    val desktopMode by com.github.trunone.gearslipdesktop.car.CarSettings.desktopMode.collectAsStateWithLifecycle()
-    val testMode by com.github.trunone.gearslipdesktop.car.CarSettings.testMode.collectAsStateWithLifecycle()
-
-    // Held here, not in the frame, so turning the phone between the two layouts keeps the car UI running.
-    val projector = if (launcher || desktopMode || testMode) null else rememberCarProjector(width, height, density, "gearslip-preview") {
-        CompositionLocalProvider(com.github.trunone.gearslipdesktop.car.LocalCarPreview provides true) { CarUi() }
+    val projector = if (desktopMode) null else rememberCarProjector(width, height, density, "gearslip-preview-${carMode.name}") {
+        when {
+            testMode -> ApiTestModeScreen()
+            // Debug previews use a simulated sensor/GPS feed; release previews show the real
+            // car/phone data (or its waiting states), never made-up readings.
+            BuildConfig.DEBUG -> DashboardScreen(DashboardDemo.sample)
+            else -> DashboardScreen()
+        }
     }
 
-    // The frame is drawn the same way in both layouts; only what surrounds it differs.
     val frameContent: @Composable (Modifier) -> Unit = { modifier ->
         when {
+            desktopMode -> DesktopPreviewFrame(width, height, density, modifier.aspectRatio(width.toFloat() / height))
             testMode -> Box(
                 modifier.background(Color.Black).aspectRatio(width.toFloat() / height),
                 contentAlignment = Alignment.Center,
             ) { ApiTestModeScreen() }
-            launcher -> Text(stringResource(R.string.preview_is_home), modifier)
-            desktopMode -> DesktopPreviewFrame(width, height, density, modifier.aspectRatio(width.toFloat() / height))
-            projector == null -> Text(stringResource(R.string.preview_is_home), modifier)
-            else -> CarFrame(projector, width, height, modifier.aspectRatio(width.toFloat() / height))
+            projector != null -> CarFrame(projector, width, height, modifier.aspectRatio(width.toFloat() / height))
+            else -> Box(modifier)
         }
     }
 
     if (fullscreen) {
-        Fullscreen(width.toFloat() / height, onBack) {
-            // No fillMax here: left to the bounds alone, aspectRatio takes the whole width or the
-            // whole height, whichever the car's shape allows, and the rest stays black.
-            frameContent(Modifier)
-        }
+        Fullscreen(width.toFloat() / height, onBack) { frameContent(Modifier) }
         return
     }
 
@@ -134,26 +118,21 @@ fun CarPreviewScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(vertical = 12.dp),
             )
             val shownDensity = if (desktopMode) desktopDisplayDensity(density) else density
-            val touchesGoTo = when {
-                desktopMode -> "the desktop"
-                testMode -> "the test screen"
-                else -> "the car UI"
+            val note = when {
+                desktopMode -> "touches go to the desktop"
+                testMode -> "Test mode screen"
+                else -> "tap the preview to switch between Dashboard and GPS"
             }
             Text(
-                "${width}x$height @ ${shownDensity}dpi - touches go to $touchesGoTo",
+                "${width}x$height @ ${shownDensity}dpi - $note",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
             frameContent(Modifier.padding(vertical = 12.dp).fillMaxWidth())
-
-            Row {
-                TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
-            }
+            Row { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } }
         }
     }
 }
-
 /**
  * Runs [content] on a virtual display [width] x [height] pixels big, the way the car gets it,
  * until it leaves the composition. [CarFrame] shows it.
@@ -169,11 +148,9 @@ internal fun rememberCarProjector(width: Int, height: Int, density: Int, name: S
         // display draws straight into it. Copying each frame into a Bitmap instead cost two
         // full-size allocations per frame on the main thread, and taps lagged with the size.
         // Drawn like a 30 fps car, the rate most cars ask for, so the preview costs what a drive does.
-        CarEnvironment.frameRate = PREVIEW_FPS
         projector.start(null, width, height, density, frameRate = PREVIEW_FPS, name = name) { latestContent() }
         onDispose {
             projector.stop()
-            CarEnvironment.frameRate = 0
         }
     }
     return projector
@@ -181,7 +158,7 @@ internal fun rememberCarProjector(width: Int, height: Int, density: Int, name: S
 
 /**
  * The [projector]'s display through a SurfaceView, with touches scaled back to the frame's own
- * [width] x [height]. The car preview letterboxes it; launcher mode fills the screen with it.
+ * [width] x [height]. The car preview letterboxes it, or fills the screen with it.
  */
 @Composable
 internal fun CarFrame(projector: ScreenProjector, width: Int, height: Int, modifier: Modifier) {
@@ -396,14 +373,8 @@ private fun Fullscreen(
             maxHeight - frameHeight >= room * 2 -> Alignment.TopStart
             else -> null
         }
-        // Back steps back inside the car UI, as it does in a car, so one press no longer ends
-        // the preview and the drive's route with it. Leaving is the button beside the frame or
-        // turning the phone upright. A frame with no room for that button keeps back as the
-        // way out, in case the phone's rotation lock is on.
-        BackHandler {
-            if (corner == null) onBack()
-            else com.github.trunone.gearslipdesktop.car.CarKeys.onKey(android.view.KeyEvent.KEYCODE_BACK, down = true, longPress = false)
-        }
+        // Back leaves the preview, as the button beside the frame does.
+        BackHandler { onBack() }
         if (corner != null) {
             FilledTonalIconButton(
                 onClick = onBack,
@@ -422,7 +393,7 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
-/** The actions [ScreenProjector.dispatchTouch] understands reach the car UI, second fingers included. */
+/** The actions [ScreenProjector.dispatchTouch] understands reach the car screen, second fingers included. */
 private fun Int.toCarAction(): Int = when (this) {
     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE,
     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL,

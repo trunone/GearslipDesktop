@@ -1,4 +1,4 @@
-package com.github.trunone.gearslipdesktop.ui
+﻿package com.github.trunone.gearslipdesktop.ui
 
 import android.content.ComponentName
 import android.content.Context
