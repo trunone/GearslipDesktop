@@ -145,6 +145,8 @@
     <string name="home_intro_hide">Hide</string>
     <string name="car_adaptive_video">Adaptive video quality</string>
     <string name="car_adaptive_video_note">Lowers the picture\'s quality when the car or its Wi-Fi can\'t keep up, and raises it again once it can. Applies on the next connection.</string>
+    <string name="car_nav_notifications">Notifications on navigation status</string>
+    <string name="car_nav_notifications_note">Experimental: briefly shows new phone notifications as navigation guidance on the car\'s cluster or HUD, then puts turn-by-turn guidance back. Needs notification access; applies while connected.</string>
 
     <!-- Car screen size -->
     <string name="screen_car_size">Car screen size</string>
@@ -423,7 +425,7 @@
     <string name="perm_phone_status">Phone status</string>
     <string name="perm_phone_status_why">Shows incoming and active calls on the car\'s own phone and cluster screens.</string>
     <string name="perm_status_access">Media and navigation status</string>
-    <string name="perm_status_access_why">Shows what\'s playing and turn-by-turn directions on the car\'s own media and cluster screens. Reads media sessions and navigation notifications through Android\'s notification access.</string>
+    <string name="perm_status_access_why">Shows what\'s playing and turn-by-turn directions on the car\'s own media and cluster screens. Reads media sessions, navigation notifications and, if you turn on Notifications on navigation status, other notifications through Android\'s notification access.</string>
     <string name="status_listener_label">GearslipDesktop media and navigation</string>
     <string name="shizuku_not_installed">Desktop mode needs the free Shizuku app. Install and start it, then come back.</string>
     <string name="shizuku_get">Get Shizuku</string>

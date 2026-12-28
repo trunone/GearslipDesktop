@@ -114,6 +114,7 @@ object CarSettings {
     val darkStyle: StateFlow<DarkStyle> = darkStyleFlow
     private val experimentalFeaturesFlow = MutableStateFlow(false)
     private val adaptiveVideoFlow = MutableStateFlow(false)
+    private val navNotificationsFlow = MutableStateFlow(false)
     private val unitsFlow = MutableStateFlow(Units.AUTO)
 
     val units: StateFlow<Units> = unitsFlow
@@ -236,6 +237,9 @@ object CarSettings {
     /** Video bitrate that backs off when the car, or the Wi-Fi to it, falls behind. */
     val adaptiveVideoEnabled: StateFlow<Boolean> = adaptiveVideoFlow
 
+    /** Experimental: briefly show new phone notifications through the navigation status channel. */
+    val navNotificationsEnabled: StateFlow<Boolean> = navNotificationsFlow
+
     fun init(context: Context) {
         app = context.applicationContext
         scaleFlow.value = AppSettings.getString(app, KEY_SCALE, "1.0").toFloatOrNull() ?: 1f
@@ -286,6 +290,7 @@ object CarSettings {
         }
         experimentalFeaturesFlow.value = AppSettings.getString(app, KEY_EXPERIMENTAL_FEATURES, "false") == "true"
         adaptiveVideoFlow.value = AppSettings.getString(app, KEY_ADAPTIVE_VIDEO, "false") == "true"
+        navNotificationsFlow.value = AppSettings.navNotificationsEnabled(app)
         unitsFlow.value = runCatching {
             Units.valueOf(AppSettings.getString(app, KEY_UNITS, Units.AUTO.name))
         }.getOrDefault(Units.AUTO)
@@ -416,5 +421,10 @@ object CarSettings {
     fun setAdaptiveVideoEnabled(on: Boolean) {
         adaptiveVideoFlow.value = on
         AppSettings.putString(app, KEY_ADAPTIVE_VIDEO, on.toString())
+    }
+
+    fun setNavNotificationsEnabled(on: Boolean) {
+        navNotificationsFlow.value = on
+        AppSettings.putString(app, AppSettings.KEY_NAV_NOTIFICATIONS, on.toString())
     }
 }

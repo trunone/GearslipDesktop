@@ -295,6 +295,7 @@ private fun TestModeRows() {
 private fun MoreRows() {
     val experimental by CarSettings.experimentalFeaturesEnabled.collectAsState()
     val adaptiveVideo by CarSettings.adaptiveVideoEnabled.collectAsState()
+    val navNotifications by CarSettings.navNotificationsEnabled.collectAsState()
     Toggle(
         stringResource(R.string.car_experimental),
         experimental,
@@ -309,14 +310,32 @@ private fun MoreRows() {
             CarSettings::setAdaptiveVideoEnabled,
             note = stringResource(R.string.car_adaptive_video_note),
         )
-    } else if (adaptiveVideo) {
         SettingsDivider()
         Toggle(
-            stringResource(R.string.car_adaptive_video),
-            adaptiveVideo,
-            CarSettings::setAdaptiveVideoEnabled,
-            note = stringResource(R.string.car_adaptive_video_note),
+            stringResource(R.string.car_nav_notifications),
+            navNotifications,
+            CarSettings::setNavNotificationsEnabled,
+            note = stringResource(R.string.car_nav_notifications_note),
         )
+    } else {
+        if (adaptiveVideo) {
+            SettingsDivider()
+            Toggle(
+                stringResource(R.string.car_adaptive_video),
+                adaptiveVideo,
+                CarSettings::setAdaptiveVideoEnabled,
+                note = stringResource(R.string.car_adaptive_video_note),
+            )
+        }
+        if (navNotifications) {
+            SettingsDivider()
+            Toggle(
+                stringResource(R.string.car_nav_notifications),
+                navNotifications,
+                CarSettings::setNavNotificationsEnabled,
+                note = stringResource(R.string.car_nav_notifications_note),
+            )
+        }
     }
 }
 

@@ -15,6 +15,8 @@ object AppSettings {
     private const val KEY_WIRELESS_AUTO = "wireless_auto_connect"
     private const val KEY_CONNECTION_ORDER = "connection_order"
 
+    internal const val KEY_NAV_NOTIFICATIONS = "car_nav_notifications"
+
     /** Which link Gearslip reaches for first when the car offers both. */
     enum class ConnectionOrder { CABLE_FIRST, WIRELESS_FIRST }
 
@@ -94,6 +96,10 @@ object AppSettings {
         prefs(context).edit().putBoolean(KEY_CABLE_ENABLED, value).apply()
         applyGearslipEnabled(context)
     }
+
+    /** Experimental: briefly show new phone notifications through the navigation status channel. */
+    fun navNotificationsEnabled(context: Context): Boolean =
+        prefs(context).getString(KEY_NAV_NOTIFICATIONS, "false") == "true"
 
     /**
      * Whether a known car coming up over Bluetooth starts wireless by itself. Off, the car's own

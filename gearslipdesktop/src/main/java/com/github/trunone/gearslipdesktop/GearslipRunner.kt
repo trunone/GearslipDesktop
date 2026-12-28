@@ -933,7 +933,11 @@ class GearslipRunner(
             val channel = navigation.serviceId
             log.i("navigation status channel: $channel (minimum interval ${navigation.minimumIntervalMs}ms)")
             CarApiTest.register(CarApi.NAV_STATUS, channel)
-            navStatus = NavigationStatusReporter(channel, navigation.minimumIntervalMs.toLong()) { id, body ->
+            navStatus = NavigationStatusReporter(
+                channel,
+                navigation.minimumIntervalMs.toLong(),
+                notificationsEnabled = { CarSettings.navNotificationsEnabled.value },
+            ) { id, body ->
                 send(id, body, encrypted = true, channel = channel)
             }
             openChannel(channel)
