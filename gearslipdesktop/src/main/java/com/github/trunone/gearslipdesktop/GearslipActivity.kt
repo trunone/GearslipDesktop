@@ -26,7 +26,6 @@ import com.github.trunone.gearslipdesktop.dashboard.DashboardScreen
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.DesktopLaunchPlan
 import com.github.trunone.gearslipdesktop.desktop.DesktopModeFallbackScreen
-import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.desktop.desktopFallbackWarning
 import com.github.trunone.gearslipdesktop.desktop.planDesktopLaunch
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
@@ -80,7 +79,6 @@ class GearslipActivity : ComponentActivity(), Projection {
     private var surface: Surface? = null
     private var frameWidth = 0
     private var frameHeight = 0
-    private var frameDensity = 0
     private var frameRate = 0
 
     private val detachReceiver = object : BroadcastReceiver() {
@@ -395,7 +393,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         }
         mainHandler.postDelayed(timer, DESKTOP_START_TIMEOUT_MS)
         display.start(
-            target, frameWidth, frameHeight, desktopDisplayDensity(frameDensity),
+            target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi,
             onReady = {
                 mainHandler.removeCallbacks(timer)
                 if (desktop === display) {
@@ -871,7 +869,6 @@ class GearslipActivity : ComponentActivity(), Projection {
             this.surface = surface
             frameWidth = width
             frameHeight = height
-            frameDensity = densityDpi
             this.frameRate = frameRate
             CarEnvironment.setDisplay(width, height, densityDpi)
             CarEnvironment.start(this)

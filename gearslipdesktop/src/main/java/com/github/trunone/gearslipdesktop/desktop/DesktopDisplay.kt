@@ -18,7 +18,6 @@ import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.shizuku.IShellService
 import com.github.trunone.gearslipdesktop.shizuku.ShellBridge
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
-import kotlin.math.roundToInt
 
 /**
  * Why desktop mode can't start while Shizuku is in [state], as a warning to show on the phone
@@ -44,14 +43,6 @@ fun desktopFallbackWarning(state: ShizukuSetup.State): Int = when (state) {
     ShizukuSetup.State.NEEDS_PERMISSION -> R.string.car_desktop_fallback_permission
     ShizukuSetup.State.READY -> R.string.car_desktop_fallback_failed
 }
-
-/**
- * The density the desktop display draws at for a frame the car reported at [carDpi]: the
- * "Car display density" option, scaled by the "Size" option, just as the car UI's own text and
- * controls follow them. Read when the display starts, like the car UI reads them on connect.
- */
-fun desktopDisplayDensity(carDpi: Int): Int =
-    (CarSettings.effectiveDensity(carDpi) * CarSettings.scale.value).roundToInt().coerceAtLeast(1)
 
 /**
  * The car's screen handed to one or two virtual displays of its own, with the phone's chosen

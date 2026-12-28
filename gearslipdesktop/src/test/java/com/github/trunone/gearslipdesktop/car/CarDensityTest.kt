@@ -81,6 +81,24 @@ class CarDensityTest {
     }
 
     @Test
+    fun theSharedDisplayDensityScalesBothModesTheSame() {
+        CarSettings.setScale(1.25f)
+        CarEnvironment.setDisplay(1280, 720, 160)
+        assertEquals(200, density())
+        assertEquals(CarSettings.displayDensity(160), density())
+        CarSettings.setCarDensity(180)
+        CarEnvironment.applyDensity()
+        assertEquals(CarSettings.displayDensity(180), density())
+        assertEquals(225, density())
+    }
+
+    @Test
+    fun theSharedDisplayDensityNeverDropsBelowOne() {
+        CarSettings.setScale(0.001f)
+        assertEquals(1, CarSettings.displayDensity(160))
+    }
+
+    @Test
     fun aSavedDensityGearslipDoesNotOfferFallsBackToTheCar() {
         for (saved in listOf("481", "-1", "broken", "")) {
             context.stored["car_density"] = saved

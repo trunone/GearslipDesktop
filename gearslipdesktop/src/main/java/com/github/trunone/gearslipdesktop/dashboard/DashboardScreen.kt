@@ -175,10 +175,9 @@ fun DashboardScreen(demo: DashboardDemo? = null) {
                 indication = null,
             ) { gps = !gps },
         ) {
-            BoxWithConstraints(Modifier.fillMaxSize().then(insetModifier)) {
-                val scale = (maxHeight / 720.dp).coerceIn(0.72f, 1.3f)
-                fun t(v: Float): TextUnit = with(density) { (v * scale).toSp() }
-                fun d(v: Float): Dp = (v * scale).dp
+            Box(Modifier.fillMaxSize().then(insetModifier)) {
+                fun t(v: Float): TextUnit = with(density) { v.toSp() }
+                fun d(v: Float): Dp = v.dp
                 if (gps) {
                     GpsView(
                         location = location,
@@ -186,7 +185,6 @@ fun DashboardScreen(demo: DashboardDemo? = null) {
                         source = source,
                         speedMps = speedMps,
                         imperial = imperial,
-                        scale = scale,
                         t = ::t,
                         d = ::d,
                     )
@@ -196,7 +194,6 @@ fun DashboardScreen(demo: DashboardDemo? = null) {
                         speedMps = speedMps,
                         speedFromCar = speedFromCar,
                         imperial = imperial,
-                        scale = scale,
                         t = ::t,
                         d = ::d,
                     )
@@ -212,7 +209,6 @@ private fun DashboardView(
     speedMps: Float?,
     speedFromCar: Boolean,
     imperial: Boolean,
-    scale: Float,
     t: (Float) -> TextUnit,
     d: (Float) -> Dp,
 ) {
@@ -236,30 +232,30 @@ private fun DashboardView(
             Text(
                 stringResource(R.string.dashboard_title),
                 color = TextMuted,
-                fontSize = t(13f),
+                fontSize = t(16f),
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = t(2.6f),
+                letterSpacing = t(2.2f),
             )
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(d(8f)).clip(RoundedCornerShape(50)).background(Teal))
+            Box(Modifier.size(d(9f)).clip(RoundedCornerShape(50)).background(Teal))
             Spacer(Modifier.width(d(10f)))
             Text(
                 stringResource(R.string.dashboard_car_sensors),
                 color = TextMuted,
-                fontSize = t(10f),
+                fontSize = t(13f),
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = t(2f),
+                letterSpacing = t(1.6f),
             )
-            Spacer(Modifier.width(d(22f)))
-            Text(clock, color = Color(0xFFC7D8D6), fontSize = t(22f), fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(d(20f)))
+            Text(clock, color = Color(0xFFC7D8D6), fontSize = t(26f), fontWeight = FontWeight.SemiBold)
         }
         Row(
             Modifier.fillMaxWidth().weight(1f).padding(top = d(16f), bottom = d(12f)),
             horizontalArrangement = Arrangement.spacedBy(d(18f)),
         ) {
             AccelCard(snapshot, Modifier.weight(1f).fillMaxHeight(), d, t)
-            SpeedCard(speedMps, speedLabel, speedStatus, imperial, scale, Modifier.weight(1.62f).fillMaxHeight(), d, t)
-            GyroCard(snapshot, scale, Modifier.weight(1f).fillMaxHeight(), d, t)
+            SpeedCard(speedMps, speedLabel, speedStatus, imperial, Modifier.weight(1.62f).fillMaxHeight(), d, t)
+            GyroCard(snapshot, Modifier.weight(1f).fillMaxHeight(), d, t)
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(
@@ -270,9 +266,9 @@ private fun DashboardView(
                 Text(
                     stringResource(R.string.dashboard_tap_for_gps),
                     color = Color(0xFF7FDCC9),
-                    fontSize = t(14f),
+                    fontSize = t(17f),
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = t(2.2f),
+                    letterSpacing = t(1.8f),
                 )
             }
         }
@@ -302,12 +298,12 @@ private fun AccelCard(
         else -> stringResource(R.string.dashboard_not_offered)
     }
     GaugeCard(modifier) {
-        Column(Modifier.fillMaxSize().padding(d(16f)), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().padding(d(14f)), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 stringResource(R.string.dashboard_acceleration),
-                color = TextMuted, fontSize = t(12f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2.6f),
+                color = TextMuted, fontSize = t(16f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2f),
             )
-            Text(stringResource(R.string.dashboard_g_meter), color = TextFaint, fontSize = t(10f), letterSpacing = t(2f))
+            Text(stringResource(R.string.dashboard_g_meter), color = TextFaint, fontSize = t(13f), letterSpacing = t(1.6f))
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
                     val c = center
@@ -330,21 +326,36 @@ private fun AccelCard(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                Text("X ", color = TextMuted, fontSize = t(13f), fontWeight = FontWeight.SemiBold)
-                Text(g(accel?.x), color = TextMain, fontSize = t(16f), fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(d(18f)))
-                Text("Y ", color = TextMuted, fontSize = t(13f), fontWeight = FontWeight.SemiBold)
-                Text(g(accel?.y), color = TextMain, fontSize = t(16f), fontWeight = FontWeight.Bold)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 250.dp) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("X ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
+                            Text(g(accel?.x), color = TextMain, fontSize = t(18f), fontWeight = FontWeight.Bold)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Y ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
+                            Text(g(accel?.y), color = TextMain, fontSize = t(18f), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        Text("X ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
+                        Text(g(accel?.x), color = TextMain, fontSize = t(20f), fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(d(14f)))
+                        Text("Y ", color = TextMuted, fontSize = t(15f), fontWeight = FontWeight.SemiBold)
+                        Text(g(accel?.y), color = TextMain, fontSize = t(20f), fontWeight = FontWeight.Bold)
+                    }
+                }
             }
             Spacer(Modifier.height(d(4f)))
             Text(
                 "Z ${g(accel?.z)}",
-                color = TextMuted, fontSize = t(12f),
+                color = TextMuted, fontSize = t(15f),
             )
             if (status != null) {
                 Spacer(Modifier.height(d(4f)))
-                Text(status, color = WarningText, fontSize = t(10f), letterSpacing = t(1.4f))
+                Text(status, color = WarningText, fontSize = t(13f), letterSpacing = t(1f))
             }
         }
     }
@@ -356,7 +367,6 @@ private fun SpeedCard(
     label: String,
     status: String?,
     imperial: Boolean,
-    scale: Float,
     modifier: Modifier,
     d: (Float) -> Dp,
     t: (Float) -> TextUnit,
@@ -369,7 +379,7 @@ private fun SpeedCard(
             val cx = size.width / 2f
             val cy = size.height * 0.47f
             val r = min(size.width * 0.43f, size.height * 0.40f)
-            val stroke = 16.dp.toPx() * scale
+            val stroke = 16.dp.toPx()
             drawCircle(Color(0xFF061011).copy(alpha = 0.55f), r * 1.12f, Offset(cx, cy))
             drawArc(
                 color = Track, startAngle = 135f, sweepAngle = 270f, useCenter = false,
@@ -388,8 +398,8 @@ private fun SpeedCard(
                 val theta = 225f + 270f * k / 20f
                 val rad = Math.toRadians((theta - 90f).toDouble())
                 val major = k % 2 == 0
-                val inner = if (major) r - 26.dp.toPx() * scale else r - 16.dp.toPx() * scale
-                val outer = r - 8.dp.toPx() * scale
+                val inner = if (major) r - 26.dp.toPx() else r - 16.dp.toPx()
+                val outer = r - 8.dp.toPx()
                 drawLine(
                     Color(0xFF315352),
                     Offset(cx + cos(rad).toFloat() * inner, cy + sin(rad).toFloat() * inner),
@@ -398,41 +408,41 @@ private fun SpeedCard(
                 )
                 if (k % labelEvery == 0) {
                     val value = (maxSpeed * k / 20f).roundToInt()
-                    val lr = r - 46.dp.toPx() * scale
+                    val lr = r - 46.dp.toPx()
                     drawLabel(
                         value.toString(),
                         Offset(cx + cos(rad).toFloat() * lr, cy + sin(rad).toFloat() * lr),
-                        TextMuted, (16f * scale).dp.toPx(),
+                        TextMuted, 17.dp.toPx(),
                     )
                 }
             }
             if (speed != null) {
                 val needleRad = Math.toRadians((135f + 270f * fraction).toDouble())
                 val tip = Offset(cx + cos(needleRad).toFloat() * r * 0.79f, cy + sin(needleRad).toFloat() * r * 0.79f)
-                drawLine(TealBright.copy(alpha = 0.35f), Offset(cx, cy), tip, strokeWidth = 9.dp.toPx() * scale, cap = StrokeCap.Round)
-                drawLine(Color(0xFFA6EEE0), Offset(cx, cy), tip, strokeWidth = 5.dp.toPx() * scale, cap = StrokeCap.Round)
+                drawLine(TealBright.copy(alpha = 0.35f), Offset(cx, cy), tip, strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color(0xFFA6EEE0), Offset(cx, cy), tip, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
             }
             drawCircle(Color(0xFF071010), r * 0.085f, Offset(cx, cy))
-            drawCircle(Color(0xFF48B49F), r * 0.085f, Offset(cx, cy), style = Stroke(3.dp.toPx() * scale))
+            drawCircle(Color(0xFF48B49F), r * 0.085f, Offset(cx, cy), style = Stroke(3.dp.toPx()))
             drawCircle(Color(0xFFA6EEE0), r * 0.03f, Offset(cx, cy))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = d(42f))) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = d(36f))) {
             Text(
-                speed?.roundToInt()?.toString() ?: "—",
+                speed?.roundToInt()?.toString() ?: "-",
                 color = TextMain, fontSize = t(96f), fontWeight = FontWeight.Bold, lineHeight = t(96f),
             )
             Text(
                 if (imperial) "mph" else "km/h",
-                color = TealBright, fontSize = t(23f), fontWeight = FontWeight.SemiBold,
+                color = TealBright, fontSize = t(28f), fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(d(6f)))
             Text(
                 label,
-                color = TextFaint, fontSize = t(10f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2f),
+                color = TextFaint, fontSize = t(13f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.5f),
             )
             if (status != null) {
                 Spacer(Modifier.height(d(4f)))
-                Text(status, color = WarningText, fontSize = t(10f), letterSpacing = t(1.4f))
+                Text(status, color = WarningText, fontSize = t(13f), letterSpacing = t(1f))
             }
         }
     }
@@ -441,7 +451,6 @@ private fun SpeedCard(
 @Composable
 private fun GyroCard(
     snapshot: CarData.Snapshot,
-    scale: Float,
     modifier: Modifier,
     d: (Float) -> Dp,
     t: (Float) -> TextUnit,
@@ -455,12 +464,12 @@ private fun GyroCard(
     }
     val deg = gyro?.let { it.z * 180f / PI.toFloat() }
     GaugeCard(modifier) {
-        Column(Modifier.fillMaxSize().padding(d(16f)), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().padding(d(14f)), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 stringResource(R.string.dashboard_gyroscope),
-                color = TextMuted, fontSize = t(12f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2.6f),
+                color = TextMuted, fontSize = t(16f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2f),
             )
-            Text(stringResource(R.string.dashboard_yaw_rate), color = TextFaint, fontSize = t(10f), letterSpacing = t(2f))
+            Text(stringResource(R.string.dashboard_yaw_rate), color = TextFaint, fontSize = t(13f), letterSpacing = t(1.6f))
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxHeight().aspectRatio(1f)) {
                     val c = center
@@ -476,27 +485,27 @@ private fun GyroCard(
                     if (gyro != null) {
                         val angle = Math.toRadians((-90.0 + (deg ?: 0f).coerceIn(-180f, 180f) / 180f * 150f))
                         val tip = Offset(c.x + cos(angle).toFloat() * r * 0.72f, c.y + sin(angle).toFloat() * r * 0.72f)
-                        drawLine(TealBright.copy(alpha = 0.35f), c, tip, strokeWidth = 8.dp.toPx() * scale, cap = StrokeCap.Round)
-                        drawLine(TealBright, c, tip, strokeWidth = 4.5.dp.toPx() * scale, cap = StrokeCap.Round)
+                        drawLine(TealBright.copy(alpha = 0.35f), c, tip, strokeWidth = 8.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(TealBright, c, tip, strokeWidth = 4.5.dp.toPx(), cap = StrokeCap.Round)
                     }
                     drawCircle(Color(0xFF071010), r * 0.095f, c)
-                    drawCircle(Color(0xFF48B49F), r * 0.095f, c, style = Stroke(2.5.dp.toPx() * scale))
+                    drawCircle(Color(0xFF48B49F), r * 0.095f, c, style = Stroke(2.5.dp.toPx()))
                     drawCircle(TealBright, r * 0.034f, c)
                 }
             }
             Text(
-                gyro?.let { "${if (it.z >= 0) "+" else ""}${(it.z * 180f / PI).roundToInt()} °/s" } ?: "—",
-                color = TextMain, fontSize = t(30f), fontWeight = FontWeight.Bold,
+                gyro?.let { "${if (it.z >= 0) "+" else ""}${(it.z * 180f / PI).roundToInt()} °/s" } ?: "-",
+                color = TextMain, fontSize = t(38f), fontWeight = FontWeight.Bold,
             )
-            Text(stringResource(R.string.dashboard_rotation), color = TextFaint, fontSize = t(10f), letterSpacing = t(2f))
+            Text(stringResource(R.string.dashboard_rotation), color = TextFaint, fontSize = t(13f), letterSpacing = t(1.6f))
             Spacer(Modifier.height(d(4f)))
             Text(
                 "X ${axis(gyro?.x)}   Y ${axis(gyro?.y)}   Z ${axis(gyro?.z)}",
-                color = TextMuted, fontSize = t(12f),
+                color = TextMuted, fontSize = t(15f),
             )
             if (status != null) {
                 Spacer(Modifier.height(d(4f)))
-                Text(status, color = WarningText, fontSize = t(10f), letterSpacing = t(1.4f))
+                Text(status, color = WarningText, fontSize = t(13f), letterSpacing = t(1f))
             }
         }
     }
@@ -509,7 +518,6 @@ private fun GpsView(
     source: String,
     speedMps: Float?,
     imperial: Boolean,
-    scale: Float,
     t: (Float) -> TextUnit,
     d: (Float) -> Dp,
 ) {
@@ -517,30 +525,30 @@ private fun GpsView(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.dashboard_gps_title),
-                color = TextMuted, fontSize = t(13f), fontWeight = FontWeight.SemiBold, letterSpacing = t(3f),
+                color = TextMuted, fontSize = t(16f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2.6f),
             )
             Spacer(Modifier.width(d(24f)))
             Text(
                 "$source · ${stringResource(if (location != null) R.string.dashboard_gps_fix else R.string.dashboard_gps_no_fix)}",
-                color = TextFaint, fontSize = t(10f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.8f),
+                color = TextFaint, fontSize = t(13f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.4f),
             )
             Spacer(Modifier.weight(1f))
             Text(
                 stringResource(R.string.dashboard_tap_to_return),
-                color = Color(0xFF58BCA8), fontSize = t(14f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.4f),
+                color = Color(0xFF58BCA8), fontSize = t(17f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.2f),
             )
         }
         Row(
             Modifier.fillMaxWidth().weight(1f).padding(top = d(16f), bottom = d(12f)),
             horizontalArrangement = Arrangement.spacedBy(d(18f)),
         ) {
-            GlobeCard(location, source, speedMps, imperial, scale, Modifier.weight(1f).fillMaxHeight(), d, t)
-            SkyCard(satellites, scale, Modifier.weight(1.08f).fillMaxHeight(), d, t)
+            GlobeCard(location, source, speedMps, imperial, Modifier.weight(1f).fillMaxHeight(), d, t)
+            SkyCard(satellites, Modifier.weight(1.08f).fillMaxHeight(), d, t)
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(
                 stringResource(R.string.dashboard_tap_anywhere_return),
-                color = Color(0xFF7FDCC9), fontSize = t(14f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2.2f),
+                color = Color(0xFF7FDCC9), fontSize = t(17f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.8f),
             )
         }
     }
@@ -552,17 +560,16 @@ private fun GlobeCard(
     source: String,
     speedMps: Float?,
     imperial: Boolean,
-    scale: Float,
     modifier: Modifier,
     d: (Float) -> Dp,
     t: (Float) -> TextUnit,
 ) {
     GaugeCard(modifier) {
         Box(Modifier.fillMaxSize()) {
-            Canvas(Modifier.fillMaxSize().padding(bottom = d(86f))) {
+            Canvas(Modifier.fillMaxSize().padding(bottom = d(92f))) {
                 val c = Offset(size.width / 2f, size.height * 0.48f)
                 val r = min(size.width, size.height) * 0.40f
-                drawCircle(Teal.copy(alpha = 0.07f), r * 1.08f, c, style = Stroke(8.dp.toPx() * scale))
+                drawCircle(Teal.copy(alpha = 0.07f), r * 1.08f, c, style = Stroke(8.dp.toPx()))
                 val globe = Brush.radialGradient(
                     listOf(Color(0xFF174541), Color(0xFF0B2524), Color(0xFF040A0B)),
                     center = Offset(c.x - r * 0.22f, c.y - r * 0.25f), radius = r * 1.7f,
@@ -631,7 +638,7 @@ private fun GlobeCard(
                     Text(
                         "$source · ${stringResource(if (location != null) R.string.dashboard_gps_fix else R.string.dashboard_gps_no_fix)}",
                         color = if (location != null) TealBright else WarningText,
-                        fontSize = t(10f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.6f),
+                        fontSize = t(13f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.2f),
                     )
                 }
             }
@@ -646,17 +653,17 @@ private fun GlobeCard(
                 if (location != null) {
                     Text(
                         coordinate(location),
-                        color = TextMain, fontSize = t(21f), fontWeight = FontWeight.Bold,
+                        color = TextMain, fontSize = t(23f), fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(d(2f)))
                     Text(
                         detailLine(location, speedMps, imperial),
-                        color = TextMuted, fontSize = t(13f),
+                        color = TextMuted, fontSize = t(16f),
                     )
                 } else {
-                    Text(stringResource(R.string.dashboard_gps_waiting), color = TextMain, fontSize = t(19f), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.dashboard_gps_waiting), color = TextMain, fontSize = t(23f), fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(d(2f)))
-                    Text(stringResource(R.string.dashboard_gps_waiting_sub), color = TextMuted, fontSize = t(12f))
+                    Text(stringResource(R.string.dashboard_gps_waiting_sub), color = TextMuted, fontSize = t(15f))
                 }
             }
         }
@@ -666,7 +673,6 @@ private fun GlobeCard(
 @Composable
 private fun SkyCard(
     satellites: CarData.GpsSatellites?,
-    scale: Float,
     modifier: Modifier,
     d: (Float) -> Dp,
     t: (Float) -> TextUnit,
@@ -678,13 +684,13 @@ private fun SkyCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.dashboard_satellite_sky),
-                    color = TextMuted, fontSize = t(12f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2.6f),
+                    color = TextMuted, fontSize = t(16f), fontWeight = FontWeight.SemiBold, letterSpacing = t(2f),
                 )
                 Spacer(Modifier.weight(1f))
                 if (satellites != null) {
                     Text(
                         stringResource(R.string.dashboard_sat_counts, satellites.inUse, satellites.inView),
-                        color = Color(0xFF9CE5D8), fontSize = t(12f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1.2f),
+                        color = Color(0xFF9CE5D8), fontSize = t(15f), fontWeight = FontWeight.SemiBold, letterSpacing = t(1f),
                     )
                 }
             }
@@ -698,57 +704,62 @@ private fun SkyCard(
                     drawCircle(Color(0xFF1D3A3A), r / 3f, c, style = Stroke(1.2.dp.toPx()))
                     drawLine(Color(0xFF152E2F), Offset(c.x - r, c.y), Offset(c.x + r, c.y), 1.dp.toPx())
                     drawLine(Color(0xFF152E2F), Offset(c.x, c.y - r), Offset(c.x, c.y + r), 1.dp.toPx())
-                    val fs = (13f * scale).dp.toPx()
-                    drawLabel("N", Offset(c.x, c.y - r - 14.dp.toPx() * scale), Color(0xFFB8CFCC), fs)
-                    drawLabel("E", Offset(c.x + r + 14.dp.toPx() * scale, c.y), TextMuted, fs)
-                    drawLabel("S", Offset(c.x, c.y + r + 14.dp.toPx() * scale), TextMuted, fs)
-                    drawLabel("W", Offset(c.x - r - 14.dp.toPx() * scale, c.y), TextMuted, fs)
-                    drawLabel("30°", Offset(c.x + 18.dp.toPx() * scale, c.y - r * 2f / 3f - 6.dp.toPx() * scale), TextFaint, (10f * scale).dp.toPx(), centerX = false)
-                    drawLabel("60°", Offset(c.x + 18.dp.toPx() * scale, c.y - r / 3f - 6.dp.toPx() * scale), TextFaint, (10f * scale).dp.toPx(), centerX = false)
+                    val fs = 17.dp.toPx()
+                    drawLabel("N", Offset(c.x, c.y - r - 18.dp.toPx()), Color(0xFFB8CFCC), fs)
+                    drawLabel("E", Offset(c.x + r + 18.dp.toPx(), c.y), TextMuted, fs)
+                    drawLabel("S", Offset(c.x, c.y + r + 18.dp.toPx()), TextMuted, fs)
+                    drawLabel("W", Offset(c.x - r - 18.dp.toPx(), c.y), TextMuted, fs)
+                    drawLabel("30°", Offset(c.x + 22.dp.toPx(), c.y - r * 2f / 3f - 8.dp.toPx()), TextFaint, 12.5.dp.toPx(), centerX = false)
+                    drawLabel("60°", Offset(c.x + 22.dp.toPx(), c.y - r / 3f - 8.dp.toPx()), TextFaint, 12.5.dp.toPx(), centerX = false)
 
                     val sats = satellites?.satellites.orEmpty()
                     val plotted = sats.filter { it.azimuthDeg != null && it.elevationDeg != null }
                     if (satellites == null) {
                         drawLabel(
                             noSatelliteData,
-                            c, WarningText, (13f * scale).dp.toPx(),
+                            c, WarningText, 16.dp.toPx(),
                         )
                     } else if (plotted.isEmpty()) {
                         drawLabel(
                             noSatellitePositions,
-                            c, WarningText, (12f * scale).dp.toPx(),
+                            c, WarningText, 14.dp.toPx(),
                         )
                     } else {
                         for (sat in plotted) {
                             val az = Math.toRadians(sat.azimuthDeg!!.toDouble())
                             val rr = r * ((90f - sat.elevationDeg!!.coerceIn(0f, 90f)) / 90f)
                             val p = Offset(c.x + sin(az).toFloat() * rr, c.y - cos(az).toFloat() * rr)
-                            val dot = (if (sat.usedInFix) 6.5f else 5.5f) * scale * density
+                            val dot = (if (sat.usedInFix) 7.5f else 6.5f) * density
                             val label = "${sat.constellation.orEmpty()}${sat.prn.toString().padStart(2, '0')}"
                             if (sat.usedInFix) {
                                 drawCircle(Teal.copy(alpha = 0.16f), dot * 2.1f, p)
                                 drawCircle(TealBright, dot, p)
                                 drawCircle(Color(0xFFEFFFFB), dot, p, style = Stroke(1.1.dp.toPx()))
-                                drawLabel(label, Offset(p.x + dot * 1.8f, p.y - dot * 0.8f), Color(0xFFB9E6DE), (11f * scale).dp.toPx(), centerX = false)
+                                drawLabel(label, Offset(p.x + dot * 1.8f, p.y - dot * 0.8f), Color(0xFFB9E6DE), 14.dp.toPx(), centerX = false)
                             } else {
                                 drawCircle(Color(0xFF101819), dot, p)
                                 drawCircle(Amber, dot, p, style = Stroke(1.8.dp.toPx()))
-                                drawLabel(label, Offset(p.x + dot * 1.9f, p.y - dot * 0.8f), Color(0xFF9C8B68), (11f * scale).dp.toPx(), centerX = false)
+                                drawLabel(label, Offset(p.x + dot * 1.9f, p.y - dot * 0.8f), Color(0xFF9C8B68), 14.dp.toPx(), centerX = false)
                             }
                         }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = d(8f)), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(d(9f)).clip(RoundedCornerShape(50)).background(TealBright))
-                Spacer(Modifier.width(d(8f)))
-                Text(stringResource(R.string.dashboard_used_in_fix), color = TextMuted, fontSize = t(12f))
-                Spacer(Modifier.width(d(22f)))
-                Box(Modifier.size(d(9f)).clip(RoundedCornerShape(50)).background(Color(0xFF101819)).border(1.6.dp, Amber, RoundedCornerShape(50)))
-                Spacer(Modifier.width(d(8f)))
-                Text(stringResource(R.string.dashboard_not_used), color = TextMuted, fontSize = t(12f))
-                Spacer(Modifier.weight(1f))
-                Text(stringResource(R.string.dashboard_prn_legend), color = TextFaint, fontSize = t(10f), letterSpacing = t(1.2f))
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = d(8f))) {
+                val compact = maxWidth < 420.dp
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(d(10f)).clip(RoundedCornerShape(50)).background(TealBright))
+                    Spacer(Modifier.width(d(8f)))
+                    Text(stringResource(R.string.dashboard_used_in_fix), color = TextMuted, fontSize = t(14f))
+                    Spacer(Modifier.width(d(20f)))
+                    Box(Modifier.size(d(10f)).clip(RoundedCornerShape(50)).background(Color(0xFF101819)).border(1.6.dp, Amber, RoundedCornerShape(50)))
+                    Spacer(Modifier.width(d(8f)))
+                    Text(stringResource(R.string.dashboard_not_used), color = TextMuted, fontSize = t(14f))
+                    if (!compact) {
+                        Spacer(Modifier.weight(1f))
+                        Text(stringResource(R.string.dashboard_prn_legend), color = TextFaint, fontSize = t(12f), letterSpacing = t(0.8f), maxLines = 1)
+                    }
+                }
             }
         }
     }

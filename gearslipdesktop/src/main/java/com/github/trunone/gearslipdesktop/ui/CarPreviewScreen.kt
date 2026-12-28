@@ -56,7 +56,6 @@ import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.dashboard.DashboardDemo
 import com.github.trunone.gearslipdesktop.dashboard.DashboardScreen
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
-import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.desktop.desktopShizukuWarning
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 
@@ -117,14 +116,13 @@ fun CarPreviewScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
-            val shownDensity = if (desktopMode) desktopDisplayDensity(density) else density
             val note = when {
                 desktopMode -> "touches go to the desktop"
                 testMode -> "Test mode screen"
                 else -> "tap the preview to switch between Dashboard and GPS"
             }
             Text(
-                "${width}x$height @ ${shownDensity}dpi - $note",
+                "${width}x$height @ ${density}dpi - $note",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -226,17 +224,15 @@ private fun DesktopPreviewFrame(width: Int, height: Int, density: Int, modifier:
     val shizuku by com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.state.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(Unit) { com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup.refresh() }
     val warning = desktopShizukuWarning(shizuku)
-    // The desktop display follows the density options the same way the car's own display does.
-    val displayDensity = desktopDisplayDensity(density)
 
     // The display exists only while there is a surface to draw on and Shizuku can make one; when
     // Shizuku isn't ready, the warning below says what's missing instead of a blank frame.
-    DisposableEffect(surface, warning, width, height, displayDensity) {
+    DisposableEffect(surface, warning, width, height, density) {
         val target = surface
         failed = false
         val next = if (target != null && warning == 0) DesktopDisplay(context).also { display = it } else null
         if (next != null && target != null) {
-            next.start(target, width, height, displayDensity, onReady = {}, onFailed = { failed = true })
+            next.start(target, width, height, density, onReady = {}, onFailed = { failed = true })
         }
         onDispose {
             next?.stop()
@@ -417,7 +413,7 @@ private fun previewFrame(
     size: com.github.trunone.gearslipdesktop.car.PreviewSize,
     custom: com.github.trunone.gearslipdesktop.car.ScreenSize?,
 ): Triple<Int, Int, Int> {
-    fun carLike(w: Int, h: Int) = Triple(w, h, com.github.trunone.gearslipdesktop.car.CarSettings.effectiveDensity((160 * h / 480).coerceIn(120, 640)))
+    fun carLike(w: Int, h: Int) = Triple(w, h, com.github.trunone.gearslipdesktop.car.CarSettings.displayDensity((160 * h / 480).coerceIn(120, 640)))
     return when (size) {
         com.github.trunone.gearslipdesktop.car.PreviewSize.LAST_CAR -> Triple(lastCar.width, lastCar.height, lastCar.densityDpi)
         com.github.trunone.gearslipdesktop.car.PreviewSize.CUSTOM ->

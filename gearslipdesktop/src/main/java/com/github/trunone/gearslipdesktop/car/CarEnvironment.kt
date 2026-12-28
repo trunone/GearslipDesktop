@@ -44,8 +44,7 @@ object CarEnvironment {
 
     fun setDisplay(width: Int, height: Int, densityDpi: Int) {
         carDensityDpi = densityDpi
-        val dpi = CarSettings.effectiveDensity(densityDpi)
-        frameFlow.value = Frame(width, height, dpi)
+        frameFlow.value = Frame(width, height, CarSettings.displayDensity(densityDpi))
     }
 
     /**
@@ -53,7 +52,7 @@ object CarEnvironment {
      * screens on it can't disagree mid-drive; a session with no car behind it, the preview, asks here.
      */
     fun applyDensity() {
-        frameFlow.value = frameFlow.value.copy(densityDpi = CarSettings.effectiveDensity(carDensityDpi))
+        frameFlow.value = frameFlow.value.copy(densityDpi = CarSettings.displayDensity(carDensityDpi))
     }
 
     fun start(context: Context) {

@@ -3,6 +3,7 @@ package com.github.trunone.gearslipdesktop.car
 import android.content.Context
 import com.github.trunone.gearslipdesktop.AppSettings
 import com.github.trunone.gearslipdesktop.car.theme.DarkStyle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -213,6 +214,14 @@ object CarSettings {
 
     /** The density to draw at, for a car or preview that would otherwise use [carDpi]. */
     fun effectiveDensity(carDpi: Int) = carDensityFlow.value.takeIf { it != DENSITY_FROM_CAR } ?: carDpi
+
+    /**
+     * The single density every projected car screen uses (Dashboard, Desktop and Test): the
+     * effective car density times the shared [scale] setting. Read when a display starts; the
+     * preview asks again when it opens.
+     */
+    fun displayDensity(carDpi: Int): Int =
+        (effectiveDensity(carDpi) * scaleFlow.value).roundToInt().coerceAtLeast(1)
 
     /** Whether Shizuku records the phone's sound for the car right now (Desktop mode only). */
     fun audioThroughShizuku(): Boolean = carModeFlow.value == CarMode.DESKTOP
