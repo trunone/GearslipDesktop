@@ -87,6 +87,9 @@ private val WarningText = Color(0xFFC8A36A)
 private val GridLine = Color(0xFF1B403C)
 private val GridStrong = Color(0xFF214842)
 
+/** A car's yaw rotation is shown on a ±90 full-scale gauge. */
+private const val GYRO_FULL_SCALE = 90f
+
 /** The debug preview's sample feed. Release dashboards use the car's sensors (and phone GPS fallback). */
 data class DashboardDemo(
     val snapshot: CarData.Snapshot,
@@ -99,7 +102,7 @@ data class DashboardDemo(
             snapshot = CarData.Snapshot(
                 speedMps = 18.89f,
                 accel = CarData.Accel(1.18f, -0.39f, 9.81f),
-                gyro = CarData.Gyro(0.035f, -0.017f, 0.209f),
+                gyro = CarData.Gyro(0.035f, -0.017f, 0.785f),
                 offeredSensors = setOf(1, 3, 19, 20, 21),
             ),
             location = CarData.Location(48.2082, 16.3738, 4f, 198.0, 18.89f, 45f),
@@ -481,9 +484,16 @@ private fun GyroCard(
                         val dir = Offset(cos(a).toFloat(), sin(a).toFloat())
                         drawLine(Color(0xFF294A4A), c + dir * (r - 12.dp.toPx()), c + dir * (r - 4.dp.toPx()), 2.dp.toPx())
                     }
+                    for (mark in listOf(-90, -45, 0, 45, 90)) {
+                        val a = Math.toRadians(-90.0 + mark / GYRO_FULL_SCALE * 150.0)
+                        val at = Offset(c.x + cos(a).toFloat() * r * 0.78f, c.y + sin(a).toFloat() * r * 0.78f)
+                        drawLabel(if (mark > 0) "+$mark" else mark.toString(), at, TextMuted, 12.dp.toPx())
+                    }
                     drawCircle(Color(0xFF163031), r * 0.55f, c, style = Stroke(1.5.dp.toPx(), pathEffect = dashed()))
                     if (gyro != null) {
-                        val angle = Math.toRadians((-90.0 + (deg ?: 0f).coerceIn(-180f, 180f) / 180f * 150f))
+                        val angle = Math.toRadians(
+                            -90.0 + (deg ?: 0f).coerceIn(-GYRO_FULL_SCALE, GYRO_FULL_SCALE) / GYRO_FULL_SCALE * 150.0,
+                        )
                         val tip = Offset(c.x + cos(angle).toFloat() * r * 0.72f, c.y + sin(angle).toFloat() * r * 0.72f)
                         drawLine(TealBright.copy(alpha = 0.35f), c, tip, strokeWidth = 8.dp.toPx(), cap = StrokeCap.Round)
                         drawLine(TealBright, c, tip, strokeWidth = 4.5.dp.toPx(), cap = StrokeCap.Round)
@@ -494,7 +504,12 @@ private fun GyroCard(
                 }
             }
             Text(
-                gyro?.let { "${if (it.z >= 0) "+" else ""}${(it.z * 180f / PI).roundToInt()} °/s" } ?: "-",
+                gyro?.let {
+                    val shown = (it.z * 180f / PI)
+                        .coerceIn(-GYRO_FULL_SCALE.toDouble(), GYRO_FULL_SCALE.toDouble())
+                        .roundToInt()
+                    "${if (shown >= 0) "+" else ""}$shown °/s"
+                } ?: "-",
                 color = TextMain, fontSize = t(38f), fontWeight = FontWeight.Bold,
             )
             Text(stringResource(R.string.dashboard_rotation), color = TextFaint, fontSize = t(13f), letterSpacing = t(1.6f))
