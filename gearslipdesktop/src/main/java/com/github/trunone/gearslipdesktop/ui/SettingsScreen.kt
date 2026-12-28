@@ -120,7 +120,6 @@ internal fun HomeAppSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             LanguageRow()
             listOf(
                 CarGroup.PERMISSIONS to Icons.Filled.Lock,
-                CarGroup.USAGE to Icons.Filled.Info,
                 CarGroup.ABOUT to Icons.Filled.Info,
             ).forEach { (group, icon) ->
                 SettingsDivider()

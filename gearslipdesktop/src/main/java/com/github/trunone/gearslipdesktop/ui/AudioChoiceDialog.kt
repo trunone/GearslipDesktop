@@ -77,6 +77,6 @@ fun MicBlockedDialog(onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
             )
         },
         confirmButton = { TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.audio_open_settings)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.worked_not_now)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.not_now)) } },
     )
 }

@@ -93,7 +93,6 @@ import com.github.trunone.gearslipdesktop.call.CarCalls
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.host.AndroidAuto
 import com.github.trunone.gearslipdesktop.notify.GearslipNotificationListener
-import com.github.trunone.gearslipdesktop.stats.UsageStats
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -156,22 +155,6 @@ internal fun hasNotificationAccess(context: Context): Boolean {
     val component = ComponentName(context, GearslipNotificationListener::class.java)
     return runCatching { manager.isNotificationListenerAccessGranted(component) }.getOrDefault(false)
 }
-
-/**
- * The usage notes question: the setup guide's last page, and on its own the one screen people
- * who set up before the notes existed see once. Leaving it without turning them on is a no.
- */
-private fun usageNotesPage(context: Context) = GuidePage(
-    title = context.getString(R.string.guide_usage_title),
-    explanation = usageStatsIntro(context),
-    icon = { HeartIcon(it) },
-    content = {
-        UsageStatsChoices()
-        DisposableEffect(Unit) {
-            onDispose { if (!UsageStats.asked(context)) UsageStats.set(context, false) }
-        }
-    },
-)
 
 private fun pages(context: Context, onRequestCallScreening: () -> Unit, desktop: Boolean = false): List<GuidePage> = buildList {
     // --- Safety: always first, and never skipped by an already-granted check ---------
@@ -359,8 +342,7 @@ private fun pages(context: Context, onRequestCallScreening: () -> Unit, desktop:
         )
     }
 
-    // --- At the end, every time: apps worth installing, how the car's buttons look, and last
-    // the usage notes. On a replay, the switch shows what was chosen before.
+    // --- At the end, every time: apps worth installing, and how the car's buttons look.
     add(
         GuidePage(
             title = context.getString(R.string.guide_apps_title),
@@ -377,7 +359,6 @@ private fun pages(context: Context, onRequestCallScreening: () -> Unit, desktop:
             content = { ThemePicker(it.c, it.cq, it.cqSp, key = "guide-buttons") },
         ),
     )
-    add(usageNotesPage(context))
 }
 
 /**
@@ -478,12 +459,10 @@ internal fun AudioCard(title: String, tag: String?, body: String, selected: Bool
  * driver takes on trust, with "Skip" sitting right next to it.
  */
 @Composable
-fun SetupGuideScreen(onRequestCallScreening: () -> Unit, onDone: () -> Unit, onlyUsageNotes: Boolean = false) {
+fun SetupGuideScreen(onRequestCallScreening: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val desktop by CarSettings.desktopMode.collectAsState()
-    val allPages = remember(desktop) {
-        if (onlyUsageNotes) listOf(usageNotesPage(context)) else pages(context, onRequestCallScreening, desktop)
-    }
+    val allPages = remember(desktop) { pages(context, onRequestCallScreening, desktop) }
     // The USB-only pages all come after the car audio page, so dropping them never moves the
     // page the driver is on. Desktop mode uses Shizuku for sound, so those adb steps don't apply.
     val usbAudio by CarSettings.pipeAudio.collectAsState()
@@ -531,8 +510,8 @@ fun SetupGuideScreen(onRequestCallScreening: () -> Unit, onDone: () -> Unit, onl
         fun cqSp(n: Float): TextUnit = with(density) { cq(n).toSp() }
 
         Column(Modifier.fillMaxSize().padding(horizontal = cq(8f))) {
-            // The page scrolls above the buttons, so a tall one (the usage notes' choices) never
-            // pushes them off the screen. Short pages sit in the middle.
+            // The page scrolls above the buttons, so a tall one never pushes them off the
+            // screen. Short pages sit in the middle.
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 key(index) {
                     val scroll = rememberScrollState()
@@ -589,8 +568,8 @@ fun SetupGuideScreen(onRequestCallScreening: () -> Unit, onDone: () -> Unit, onl
                             }
                         }
                     }
-                    // A long page (the app list, the usage notes) says so: a fade over the
-                    // last lines and a nudge to keep going, until the bottom is in view.
+                    // A long page (the app list) says so: a fade over the last lines and a
+                    // nudge to keep going, until the bottom is in view.
                     if (scroll.canScrollForward) ScrollHint(c, ::cq, ::cqSp, Modifier.align(Alignment.BottomCenter))
                 }
             }

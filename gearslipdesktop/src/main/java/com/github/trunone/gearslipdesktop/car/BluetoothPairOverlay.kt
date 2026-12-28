@@ -64,7 +64,7 @@ internal fun BluetoothPairOverlay() {
         CarBluetooth.Prompt.ASK -> PairCard(
             title = stringResource(R.string.overlay_pair_title),
             body = stringResource(if (bluetoothAudio) R.string.overlay_pair_body_music else R.string.overlay_pair_body),
-            secondary = stringResource(R.string.worked_not_now) to CarBluetooth::notNow,
+            secondary = stringResource(R.string.not_now) to CarBluetooth::notNow,
             primary = stringResource(R.string.overlay_pair) to CarBluetooth::pair,
         )
         CarBluetooth.Prompt.PAIRING -> PairCard(

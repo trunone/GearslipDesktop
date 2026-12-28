@@ -106,23 +106,6 @@ fun RecommendedAppsScreen(onBack: () -> Unit) {
 }
 
 /** The same green as the launcher's "works" check. */
-/**
- * The page a Works with Gearslip badge link opens, as in
- * `https://twinksoftware.github.io/gearslip/works-with/?app=com.example`. Null for any other link,
- * or one without a valid package name.
- */
-@Composable
-internal fun rememberLinkedApp(uri: android.net.Uri?): PageApp? {
-    val context = LocalContext.current
-    return remember(uri) {
-        val pkg = uri?.takeIf { WorksWith.isBadgeLink(it) }?.getQueryParameter("app")
-            ?.takeIf { WorksWith.PACKAGE.matches(it) } ?: return@remember null
-        val listed = recommended.flatMap { (_, apps) -> apps }.firstOrNull { it.packageName == pkg }
-        val label = runCatching { context.packageManager.getApplicationInfo(pkg, 0).loadLabel(context.packageManager).toString() }.getOrNull()
-        PageApp(label ?: listed?.name ?: pkg, pkg, listed?.url, listed?.let { context.getString(it.about) })
-    }
-}
-
 internal val INSTALLED_GREEN = Color(0xFF43A047)
 
 /**

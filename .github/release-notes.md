@@ -16,5 +16,3 @@ Gearslip 0.5.4 fixes music that cut in and out on some cars, picks up music apps
 - The log notes what a car sends before it answers service discovery, to help with the Sony XAV-AX6000 (#107).
 
 The Spotify and Shizuku fixes haven't been tested yet by the people who reported them. If they work for you, or don't, say so on the issue.
-
-Danish and Romanian have new translations. Help translate Gearslip on [Weblate](https://hosted.weblate.org/engage/gearslip/).

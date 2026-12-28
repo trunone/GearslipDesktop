@@ -42,7 +42,6 @@ import com.github.trunone.gearslipdesktop.desktop.desktopDisplayDensity
 import com.github.trunone.gearslipdesktop.desktop.desktopFallbackWarning
 import com.github.trunone.gearslipdesktop.desktop.planDesktopLaunch
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
-import com.github.trunone.gearslipdesktop.stats.UsageStats
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import com.github.trunone.gearslipdesktop.ui.ApiTestModeScreen
@@ -245,9 +244,6 @@ class GearslipActivity : ComponentActivity(), Projection {
     /** Android's one-time "Allow" for a car to connect by itself; see [WirelessAuto]. */
     private var approvingCar: String? = null
 
-    /** A Works with Gearslip badge link the phone opened; its app's page shows over Home. */
-    private val badgeLink = kotlinx.coroutines.flow.MutableStateFlow<Uri?>(null)
-
     /** Whether the phone showed Gearslip when the car's intent arrived; see [stepAside]. */
     private var shownOnPhone = false
     private var stepAsideOnVideo = false
@@ -324,10 +320,6 @@ class GearslipActivity : ComponentActivity(), Projection {
                         onKeepAsking = ::close,
                     )
                 }
-                val link by badgeLink.collectAsState()
-                com.github.trunone.gearslipdesktop.ui.rememberLinkedApp(link)?.let { page ->
-                    com.github.trunone.gearslipdesktop.ui.AppPage(page, onDismiss = { badgeLink.value = null })
-                }
                 val micNotice by micBlockedNotice.collectAsState()
                 if (micNotice) {
                     com.github.trunone.gearslipdesktop.ui.MicBlockedDialog(
@@ -367,7 +359,6 @@ class GearslipActivity : ComponentActivity(), Projection {
     override fun onStart() {
         super.onStart()
         Prefetch.warm(this)
-        UsageStats.onAppOpened(this)
         com.github.trunone.gearslipdesktop.update.UpdateChecker.onAppOpened(this)
         // Back from the app's settings with the microphone turned on: try car audio again.
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -793,10 +784,6 @@ class GearslipActivity : ComponentActivity(), Projection {
     }
 
     private fun handleIntent(intent: Intent?) {
-        intent?.data?.takeIf { intent.action == Intent.ACTION_VIEW && com.github.trunone.gearslipdesktop.ui.WorksWith.isBadgeLink(it) }?.let {
-            badgeLink.value = it
-            return
-        }
         // Debug builds only: opens the audio choice for a look, without turning down a real prompt.
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("show_audio_choice", false) == true) offerBluetooth.value = true
         if (intent?.action == com.github.trunone.gearslipdesktop.wireless.WirelessAuto.ACTION_CAR_NEARBY) {

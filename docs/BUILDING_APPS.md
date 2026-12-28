@@ -301,17 +301,11 @@ no state that a rebind cannot rebuild.
 
 ### The interface
 
-The [Gearslip SDK](https://github.com/twinksoftware/gearslip-sdk) holds these three files, a base
-service that answers the handshake, and builders for the screen model. It is licensed under
-Apache-2.0, so a closed-source app can use it too. Add it from JitPack:
+The Gearslip SDK holds these three files, a base service that answers the handshake, and
+builders for the screen model. It is licensed under Apache-2.0, so a closed-source app can use
+it too.
 
-```kotlin
-// settings.gradle.kts: repositories { maven("https://jitpack.io") }
-implementation("com.github.twinksoftware:gearslip-sdk:1.0.0")
-```
-
-Then extend `GearslipAppService` and return a screen from `onGetScreen`. The SDK's sample app
-uses every part of version 1.
+Then extend `GearslipAppService` and return a screen from `onGetScreen`.
 
 To write the binder side yourself, copy these files into
 `src/main/aidl/com/github/trunone/gearslipdesktop/api/`.
@@ -547,22 +541,13 @@ A Gearslip app (see "Gearslip apps" above) needs no flag. Gearslip marks it on i
 
 Add the badge. The wide one suits a download section or a website:
 
-[![Works with Gearslip](badge/works-with-gearslip-wide.svg)](https://twinksoftware.github.io/gearslip/works-with/?app=com.example.yourapp)
-
-```markdown
-[![Works with Gearslip](https://raw.githubusercontent.com/twinksoftware/gearslip/main/docs/badge/works-with-gearslip-wide.svg)](https://twinksoftware.github.io/gearslip/works-with/?app=com.example.yourapp)
-```
+![Works with Gearslip](badge/works-with-gearslip-wide.svg)
 
 The flat one fits in a row of README badges:
 
-[![Works with Gearslip](badge/works-with-gearslip.svg)](https://twinksoftware.github.io/gearslip/works-with/?app=com.example.yourapp)
+![Works with Gearslip](badge/works-with-gearslip.svg)
 
-```markdown
-[![Works with Gearslip](https://raw.githubusercontent.com/twinksoftware/gearslip/main/docs/badge/works-with-gearslip.svg)](https://twinksoftware.github.io/gearslip/works-with/?app=com.example.yourapp)
-```
-
-Put your package name after `app=`. On a phone with Gearslip, the link opens your app's page in
-Gearslip. Anywhere else, it opens a web page about Gearslip.
+Copy the badge images from `docs/badge/` into your project.
 
 
 ---

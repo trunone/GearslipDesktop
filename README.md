@@ -5,7 +5,7 @@
 Gearslip is an Android app that puts your phone's maps, music, calls, and messages on your
 car's screen, in place of Android Auto. An Android Auto alternative built for everyone.
 
-[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="80">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/twinksoftware/gearslip)
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="80">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/trunone/GearslipDesktop)
 
 ![Vela Maps navigating on the car screen, with the music player beside the map](docs/screenshots/navigation.png)
 
@@ -19,8 +19,6 @@ Gearslip, and it adds a player, calls, voice, and a web browser of its own.
 > Gearslip is **alpha software**. It can drop the connection, freeze the car screen, or fail
 > to start, and a new release can break a car that worked before. Set it up while parked, and
 > keep another way to navigate.
-
-Questions, ideas? [Join the discussion on Matrix](https://matrix.to/#/!mf0_mgBd5KqKpc9FfX_wHp1jFCcwAtPrndIn_oGIyMk?via=matrix.org).
 
 ## What works
 
@@ -83,7 +81,7 @@ Questions, ideas? [Join the discussion on Matrix](https://matrix.to/#/!mf0_mgBd5
 
 ## Install
 
-1. Install Gearslip from [the releases page](https://github.com/twinksoftware/Gearslip/releases)
+1. Install GearslipDesktop from [the releases page](https://github.com/trunone/GearslipDesktop/releases)
    or through Obtainium.
 2. Open it. Setup asks where your Android Auto certificate comes from, then for one
    permission at a time, each with a plain reason. A help screen in the car answers the rest.
@@ -130,57 +128,17 @@ com.github.trunone.gearslipdesktop
 - **Gearslip works with [LIVI](https://github.com/f-io/LIVI),** the open-source head unit
   used in homemade car dashboards.
 
-## Usage notes
-
-Gearslip can send short notes that show which cars it works in. They stay off unless you
-turn them on, in setup or in Settings.
-
-- **When they go out.** When you open Gearslip, at most once a day, and after each drive.
-  Nothing runs in the background.
-- **What they carry.** The Gearslip version and which boxes you ticked, plus whatever
-  those boxes cover: the Android version and whether the phone runs GrapheneOS, the phone
-  model, whether a car connected that day, and each car's head unit, model, year, screen
-  size, and connection result, with whether that drive used the cable or wireless and
-  whether music went through Gearslip or over Bluetooth. If you tick it, how each drive
-  went: how far the connection got, how long it lasted, and how it ended. Settings shows
-  the exact note. Untick a phone detail, and the server drops the copy it kept.
-- **What they leave out.** Your name, accounts, location, contacts, messages, and
-  anything you type or play.
-- **How phones are counted.** A random number counts each phone once. The server keeps
-  only a salted hash of it.
-- **Where they go.** To Gearslip's server. Like any website, it sees your IP address when a
-  note arrives, and it doesn't store it.
-
-Turn the notes off, and they stop at once.
-
 ## Help out
 
 Bug reports from real cars help most, and pull requests are welcome.
-[CONTRIBUTING.md](CONTRIBUTING.md) explains what to put in a report, which branch to work
-on, and the one-time agreement you sign before your first pull request merges.
-
-To translate Gearslip into your language, join
-[Gearslip on Weblate](https://hosted.weblate.org/engage/gearslip/). No coding needed.
-Translations go through Weblate only, since it holds its own copy of every language and
-changes made in git collide with it.
-
-[![Translation status by language](https://hosted.weblate.org/widget/gearslip/app/multi-auto.svg)](https://hosted.weblate.org/engage/gearslip/)
-
-## How Gearslip is made
-
-Gearslip is my beloved child. I decide what it does and how it looks, and Claude writes nearly
-all of the code. I test every change myself before it ships: in a real car, with both a
-GrapheneOS phone and a stock Android phone, and on [LIVI](https://github.com/f-io/LIVI), the
-open-source head unit software. I watch the phone's temperature too, so a new feature doesn't
-cook it. Then I beg my friends to try it in their cars, so it works in as many makes, models,
-and years as possible. If something breaks, that's on me, so please open an issue.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains what to put in a report and which branch to work
+on.
 
 Automated checks run on every push and pull request, and again each week.
 [CodeQL](https://codeql.github.com/) reads the Kotlin and the GitHub workflows for security
 bugs. [Trivy](https://trivy.dev/) looks for leaked secrets, libraries with known holes, and
 risky build settings. GitHub's secret scanning watches every commit, and Dependabot opens a
-fix as soon as a library Gearslip uses has a security update. I clear what they find before
-each release.
+fix as soon as a library GearslipDesktop uses has a security update.
 
 ## Building
 
@@ -203,11 +161,9 @@ Gearslip shows three kinds of app on the car screen:
   Gearslip in.
 - **Media and messaging apps.** Any app that already works with Android Auto's player or
   messages.
-- **Gearslip apps.** Write these with the
-  **[Gearslip SDK](https://github.com/twinksoftware/gearslip-sdk)**. Your app describes each
+- **Gearslip apps.** Write these with the **Gearslip SDK**. Your app describes each
   screen as a list, a grid, a pane, or a message, and Gearslip draws it in the car's own style.
-  The SDK is licensed under Apache-2.0, so apps of any license can use it, and its sample app
-  shows every part.
+  The SDK is licensed under Apache-2.0, so apps of any license can use it.
 
 [docs/BUILDING_APPS.md](docs/BUILDING_APPS.md) specifies all three, including how an app checks
 that it's talking to the real Gearslip.
@@ -235,6 +191,4 @@ any of these companies. All other names belong to their owners.
 
 ## License
 
-Gearslip belongs to Twink Software LLC and is licensed under AGPL-3.0; see [LICENSE](LICENSE).
-The LLC also sells a separate commercial license for private use outside the AGPL's terms; see
-[NOTICE.md](NOTICE.md).
+GearslipDesktop is licensed under AGPL-3.0; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).

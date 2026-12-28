@@ -1,8 +1,8 @@
 # Cars
 
-Drivers who share usage notes tell us which cars Gearslip works in. This list comes from
-those notes, from drivers' reports, and from our own testing. A car shows up here once
-Gearslip has reached its screen at least once.
+Drivers' reports tell us which cars GearslipDesktop works in. This list comes from those
+reports and testing. A car shows up here once GearslipDesktop has reached its screen at
+least once.
 
 The year is the one the car reports. Some cars report the year of the head unit instead,
 and some don't say.
@@ -80,5 +80,5 @@ here by name. Most of these are from around 2020 or later.
 
 ## Add your car
 
-Turn on usage notes in Gearslip's setup or Settings, and drive once. If your car is missing
-or listed wrongly, open an issue.
+If your car is missing or listed wrongly, open an issue with its make, model, and year and a
+log from a drive.

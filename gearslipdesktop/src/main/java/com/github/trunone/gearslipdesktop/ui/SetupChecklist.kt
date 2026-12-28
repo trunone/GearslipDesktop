@@ -75,7 +75,6 @@ import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.Prefetch
 import com.github.trunone.gearslipdesktop.host.AndroidAuto
 import com.github.trunone.gearslipdesktop.speech.SpeechModels
-import com.github.trunone.gearslipdesktop.stats.UsageStats
 import com.github.trunone.gearslipdesktop.update.UpdateChecker
 
 /** The Calls step: who's calling, the contacts, answering and dialling, and the car's Bluetooth for pairing. */
@@ -185,8 +184,6 @@ fun SetupChecklistScreen(onOpenCertSetup: () -> Unit, onRequestCallScreening: ()
     fun finish() {
         lastPage = Page.MODE
         AppSettings.setSeenPermissionsSetup(context)
-        // Leaving without answering the usage notes is a no, as on the old guide's last page.
-        if (!UsageStats.asked(context)) UsageStats.set(context, false)
         if (!CertProvider.hasAnyCert(context)) AppSettings.setSkippedCertSetup(context)
         onDone()
     }
@@ -482,17 +479,11 @@ private fun AudioPage(c: IntroColors, tick: Int, usbAudio: Boolean, desktop: Boo
     }
 }
 
-/** What Gearslip sends out and fetches: the usage notes, and how it looks for updates. */
+/** What Gearslip fetches: how it looks for updates. */
 @Composable
 private fun SettingsPage(c: IntroColors, tick: Int, onChange: () -> Unit) {
     val context = LocalContext.current
-    val usage = remember(tick) { UsageStats.asked(context) }
     val updates = remember(tick) { UpdateChecker.modeChosen(context) }
-    Step(
-        c, usage, false, stringResource(R.string.guide_usage_title).removeSuffix("."), stringResource(R.string.setup_answered),
-        usageStatsIntro(context),
-        wide = { UsageStatsChoices(color = MaterialTheme.colorScheme.surfaceContainerHighest) },
-    )
     Step(
         c, updates, false, stringResource(R.string.settings_updates), doneLine = null,
         stringResource(R.string.setup_updates_body),

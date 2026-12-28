@@ -42,9 +42,8 @@ import com.github.trunone.gearslipdesktop.AppSettings
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.CertProvider
 import com.github.trunone.gearslipdesktop.CarApi
-import com.github.trunone.gearslipdesktop.stats.UsageStats
 
-private enum class Screen { HOME, LOGS, CAR_PREVIEW, CERT_SETUP, SETUP_GUIDE, USAGE_NOTES, HELP, RECOMMENDED_APPS, CAR_GROUP, SAVED_PLACES, API_TEST }
+private enum class Screen { HOME, LOGS, CAR_PREVIEW, CERT_SETUP, SETUP_GUIDE, HELP, RECOMMENDED_APPS, CAR_GROUP, SAVED_PLACES, API_TEST }
 
 /** Three screens and a back stack of depth one: no navigation library needed. */
 @Composable
@@ -59,8 +58,6 @@ fun GearslipApp(onDisconnect: () -> Unit, onRequestCallScreening: () -> Unit) {
         when {
             // One setup page; its certificate step opens the certificate screen and comes back.
             needsCertSetup || needsSetupGuide -> Screen.SETUP_GUIDE
-            // Set up before usage notes existed: ask once, on the setup guide's own page.
-            !UsageStats.asked(context) -> Screen.USAGE_NOTES
             else -> Screen.HOME
         }
     }
@@ -125,7 +122,6 @@ fun GearslipApp(onDisconnect: () -> Unit, onRequestCallScreening: () -> Unit) {
             when (screen) {
                 Screen.HOME -> HomeScreen(
                     onOpenHelp = { backTo = Screen.HOME; screen = Screen.HELP },
-                    onOpenUsageNotes = { carGroup = CarGroup.USAGE; screen = Screen.CAR_GROUP },
                     onOpenCarPreview = { backTo = Screen.HOME; screen = Screen.CAR_PREVIEW },
                     onOpenLogs = { backTo = Screen.HOME; screen = Screen.LOGS },
                     onDisconnect = onDisconnect,
@@ -162,11 +158,6 @@ fun GearslipApp(onDisconnect: () -> Unit, onRequestCallScreening: () -> Unit) {
                     onOpenCertSetup = { screen = Screen.CERT_SETUP },
                     onRequestCallScreening = onRequestCallScreening,
                     onDone = { screen = Screen.HOME },
-                )
-                Screen.USAGE_NOTES -> SetupGuideScreen(
-                    onRequestCallScreening = onRequestCallScreening,
-                    onDone = { screen = Screen.HOME },
-                    onlyUsageNotes = true,
                 )
             }
         }

@@ -72,9 +72,6 @@ android {
         // -PgearslipVersionName=0.1.99-test makes a build that thinks it's older, to try the updater.
         versionName = project.findProperty("gearslipVersionName")?.toString() ?: gitVersion.name
         manifestPlaceholders["appLabel"] = "GearslipDesktop"
-        // Where opted-in phones send their daily usage note: the stats-worker/ Worker's address,
-        // set as gearslipStatsUrl in gradle.properties. Left empty, nothing is ever sent.
-        buildConfigField("String", "STATS_URL", "\"${project.findProperty("gearslipStatsUrl") ?: ""}\"")
     }
 
     signingConfigs {
@@ -128,7 +125,7 @@ android {
     // (res/resources.properties).
     //
     // Only languages that are mostly translated ship, so the app never comes up half in English.
-    // Danish and Estonian are still early on Weblate; add them here once they're close to done.
+    // Danish and Estonian are still incomplete; add them here once they're close to done.
     androidResources {
         generateLocaleConfig = true
         localeFilters += listOf(
@@ -138,10 +135,10 @@ android {
     }
 
     lint {
-        // Weblate fills languages in a string at a time; the rest fall back to English.
+        // Translations can lag behind English; missing strings fall back to English.
         disable += "MissingTranslation"
-        // A string dropped from English stays in the languages until Weblate's Cleanup add-on
-        // removes it there, and those files are Weblate's alone, so that gap mustn't fail a build.
+        // A string dropped from English can stay in a translation file until it is cleaned up,
+        // so that gap must not fail a build.
         warning += "ExtraTranslation"
     }
 

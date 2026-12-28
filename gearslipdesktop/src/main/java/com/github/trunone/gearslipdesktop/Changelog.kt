@@ -121,7 +121,6 @@ object Changelog {
                 "App icons show whether an app works in GearslipDesktop. Metrolist works and shows the green check.",
                 "LIVI connects again, and touch works on cars with a second screen.",
                 "The phone's Settings screen has a new layout, with What's new and the setup guide at the top.",
-                "You can choose to send short usage notes that help the project. They hold no name, account, or location, and they're off unless you turn them on.",
                 "Searching inside a media app moved to Settings > Experimental features.",
                 "Under Settings > Media audio, the choices are now Phone audio and Car audio.",
                 "Logs leave out your location and the car's serial number.",

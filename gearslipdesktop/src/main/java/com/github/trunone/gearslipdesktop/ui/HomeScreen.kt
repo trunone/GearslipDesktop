@@ -34,7 +34,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.github.trunone.gearslipdesktop.stats.UsageStats
+import com.github.trunone.gearslipdesktop.stats.DeviceInfo
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -72,12 +72,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.SessionStatus
 import com.github.trunone.gearslipdesktop.notify.TestMessage
-import com.github.trunone.gearslipdesktop.stats.WorkedPrompt
 
 @Composable
 fun HomeScreen(
     onOpenHelp: () -> Unit,
-    onOpenUsageNotes: () -> Unit,
     onOpenCarPreview: () -> Unit,
     onOpenLogs: () -> Unit,
     onDisconnect: () -> Unit,
@@ -85,12 +83,10 @@ fun HomeScreen(
 ) {
     val status by SessionStatus.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val workedCar by remember { WorkedPrompt.pending(context) }.collectAsStateWithLifecycle()
     val desktopMode by CarSettings.desktopMode.collectAsStateWithLifecycle()
     val live = status.phase == SessionStatus.Phase.CONNECTING ||
         status.phase == SessionStatus.Phase.PROJECTING
 
-    val celebrate by WorkedPrompt.celebrate.collectAsStateWithLifecycle()
     Box {
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
             Column(
@@ -117,12 +113,6 @@ fun HomeScreen(
                     if (live && !desktopMode) BackgroundLocationCard()
                     BluetoothAddressCard()
                     if (!desktopMode) VoiceDownloadCard()
-                    // The first drive that worked asks once to share it, right under the result.
-                    val car = workedCar
-                    if (car != null && !live) {
-                        Spacer(Modifier.height(16.dp))
-                        WorkedCard(car, onSeeWhatsSent = onOpenUsageNotes)
-                    }
                     WhatsNewCard()
                     Spacer(Modifier.height(16.dp))
                     UpdateCard()
@@ -143,11 +133,6 @@ fun HomeScreen(
                     HomeCarSettings(onOpenCarGroup)
                     Spacer(Modifier.height(24.dp))
                     HomeAppSettings(onOpenCarGroup)
-                    Spacer(Modifier.height(24.dp))
-                    SettingsSection(
-                        stringResource(R.string.settings_support),
-                        footer = stringResource(R.string.settings_support_footer),
-                    ) { DonateRows() }
                     Spacer(Modifier.height(24.dp))
                     // Everything that was behind the gear: Gearslip's own settings, help and logs.
                     SettingsCard {
@@ -178,10 +163,6 @@ fun HomeScreen(
             }
             }
         }
-        // Sharing just went on from the "it worked" ask: a little thanks.
-        if (celebrate) ConfettiFall(onDone = WorkedPrompt::celebrated)
-        // The usage notes ask comes first; the donation ask waits until that's answered.
-        if (workedCar == null) DonateDialog(live)
     }
 }
 
@@ -378,7 +359,7 @@ private fun StatusCard(status: SessionStatus.Snapshot, onOpenCarGroup: (CarGroup
 
     val live = status.phase == SessionStatus.Phase.CONNECTING || status.phase == SessionStatus.Phase.PROJECTING
     val context = LocalContext.current
-    val grapheneOs = remember { UsageStats.isGrapheneOs(context) }
+    val grapheneOs = remember { DeviceInfo.isGrapheneOs(context) }
     // Desktop mode is wireless-only: charging over a cable is not a hint that a car can connect.
     val noCar = !desktopMode && chargingWithNoCar(status.phase == SessionStatus.Phase.IDLE)
     Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.extraLarge) {

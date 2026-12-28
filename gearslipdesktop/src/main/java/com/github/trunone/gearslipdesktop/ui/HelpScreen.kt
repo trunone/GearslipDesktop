@@ -5,7 +5,7 @@ import androidx.compose.ui.res.stringResource
 import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.car.CarSettings
-import com.github.trunone.gearslipdesktop.stats.UsageStats
+import com.github.trunone.gearslipdesktop.stats.DeviceInfo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -99,7 +99,7 @@ private val USB_AUDIO = listOf(
 @Composable
 fun HelpScreen(onBack: () -> Unit, onRequestCallScreening: () -> Unit) {
     val context = LocalContext.current
-    val car = remember(onRequestCallScreening) { inTheCar(UsageStats.isGrapheneOs(context), onRequestCallScreening) }
+    val car = remember(onRequestCallScreening) { inTheCar(DeviceInfo.isGrapheneOs(context), onRequestCallScreening) }
     val usb by CarSettings.pipeAudio.collectAsState()
 
     Scaffold(

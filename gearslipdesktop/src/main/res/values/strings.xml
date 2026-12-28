@@ -3,7 +3,6 @@
     <string name="touch_relay_description">Lets GearslipDesktop replay touches from the car screen onto the phone while mirroring. GearslipDesktop does not read screen content.</string>
 
     <!-- Setup guide -->
-    <string name="guide_usage_title">Help other drivers.</string>
     <string name="guide_safety_title">Drive safely.</string>
     <string name="guide_safety_body">GearslipDesktop is unofficial. No carmaker made or checked it, and it can fail without warning. Set it up before you go, then keep your eyes on the road.</string>
     <string name="guide_mic_title">Microphone.</string>
@@ -62,33 +61,11 @@
     <string name="guide_done">Done</string>
     <string name="guide_back">Back</string>
 
-    <!-- Usage notes -->
-    <string name="usage_intro">Turn this on, and GearslipDesktop sends a short note when you open it and after each drive. &lt;b&gt;The note holds no name, account, or location. A random number counts your phone once, and the server keeps no IP address.&lt;/b&gt; The notes show which cars work and where the others fail.</string>
-    <string name="usage_send">Send usage notes</string>
-    <string name="usage_also_share">Also share</string>
-    <string name="usage_share_android">Android version and system</string>
-    <string name="usage_share_phone">Phone model</string>
-    <string name="usage_share_cars">Each car and whether it connected</string>
-    <string name="usage_share_drives">Each drive and how it ended</string>
-    <string name="usage_what_sent">What gets sent</string>
-    <string name="usage_what_sent_sub">Every field, exactly as it goes out</string>
-    <string name="usage_hide_note">Hide the note</string>
-    <string name="usage_show_note">Show the note</string>
-    <string name="usage_example">Example, not sent: one drive adds this to \"sessions\"</string>
-    <string name="usage_no_server">This build has no stats server, so it sends nothing</string>
-    <string name="usage_debug_build">Debug build: notes are kept apart and never counted in the stats</string>
-    <string name="worked_title">GearslipDesktop worked with your %1$s</string>
-    <string name="worked_title_unknown">GearslipDesktop worked with your car</string>
-    <string name="worked_body">Share that so the next driver knows it works? No name, account, or location.</string>
-    <string name="worked_not_now">Not now</string>
-    <string name="worked_share">Share</string>
-
-
-
     <!-- Recommended apps -->
     <string name="recommended_intro">These free apps run on GearslipDesktop\'s car screen. Each button opens the app\'s page on GitHub.</string>
     <string name="recommended_title">Recommended apps</string>
     <string name="back">Back</string>
+    <string name="not_now">Not now</string>
     <string name="recommended_installed">Installed</string>
     <string name="recommended_maps">Maps</string>
     <string name="recommended_music">Music</string>
@@ -112,9 +89,6 @@
     <string name="settings_title">Settings</string>
     <string name="settings_whats_new">What\'s new</string>
     <string name="settings_whats_new_sub">Read the %1$s release notes on GitHub</string>
-    <string name="settings_support">Support GearslipDesktop</string>
-    <string name="settings_support_footer">GearslipDesktop is free, with no ads and no tracking. Your support keeps it going.</string>
-    <string name="settings_usage_notes">Usage notes</string>
     <string name="settings_updates">Updates</string>
     <string name="settings_about">About</string>
     <string name="settings_replay">Replay the setup guide</string>
@@ -412,30 +386,14 @@
     <string name="update_version_ready">Version %1$s is ready to install</string>
     <string name="update_dialog_status">Version %1$s. %2$s.</string>
 
-    <!-- About and support -->
-    <string name="about_bmac_sub" formatted="false">Give once or monthly, by card</string>
-    <string name="about_give_once">Give once</string>
-    <string name="about_any_amount">Any amount, by card</string>
-    <string name="about_monero_sub">Open your wallet or copy the address</string>
-    <string name="about_monero_title">Support with Monero</string>
-    <string name="about_monero_body">Send any amount to this address from your Monero wallet.</string>
-    <string name="about_open_wallet">Open in wallet</string>
-    <string name="about_copy_address">Copy address</string>
+    <!-- About -->
     <string name="close">Close</string>
     <string name="media_item_actions">More for %1$s</string>
-    <string name="about_matrix">Join the chat on Matrix</string>
-    <string name="about_matrix_sub">Talk with other drivers about cars, apps, and GearslipDesktop</string>
-    <string name="about_translate">Help translate GearslipDesktop</string>
-    <string name="about_translate_sub">Fix or add your language on Weblate. Some translations started as machine translations.</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="privacy_policy_sub">What GearslipDesktop sends, to whom, and why</string>
     <string name="about_source">Source code</string>
     <string name="about_source_sub">Read or change GearslipDesktop\'s code under the AGPL</string>
     <string name="about_voice_credits">Voice credits</string>
-
-    <!--  -->
-    <string name="about_no_wallet">No Monero wallet app found. Copy the address instead.</string>
-    <string name="about_monero_copied">Monero address copied</string>
     <string name="about_voice_credits_sub">Speech recognition by sherpa-onnx (Apache 2.0), with Kroko ASR by Banafo (CC BY-SA 4.0), and Parakeet and Canary by NVIDIA (CC BY 4.0)</string>
 
     <!-- Certificate setup -->
@@ -476,14 +434,6 @@
     <string name="storage_delete_sub">Settings, certificates, voice models, lyrics and logs.</string>
     <string name="storage_delete">Delete</string>
     <string name="storage_delete_ellipsis">Delete…</string>
-
-    <!-- Donate prompt -->
-    <string name="donate_title">Glad that drive worked</string>
-    <string name="donate_bmac">Buy me a coffee</string>
-    <string name="donate_card">Give once by card</string>
-
-    <!--  -->
-    <string name="donate_body">GearslipDesktop is free, with no ads and no tracking. If it gets you on the road, your support keeps it going.</string>
 
     <!-- Wireless -->
     <string name="wireless_needs_permission">GearslipDesktop needs Bluetooth and nearby Wi-Fi access for this.</string>
@@ -534,7 +484,7 @@
     <string name="home_preview_title">Car preview</string>
     <string name="home_preview_sub">See the car screen on your phone</string>
     <string name="home_general">General</string>
-    <string name="home_general_sub">Language, updates, certificate, usage notes, about</string>
+    <string name="home_general_sub">Language, updates, certificate, about</string>
     <string name="home_help_sub">How to connect, and which cars work</string>
     <string name="home_logs_sub">See what happened, and send a log with a bug report</string>
     <string name="home_disconnect">Disconnect</string>
@@ -1230,7 +1180,7 @@
     <string name="setup_updates_body">GearslipDesktop can check GitHub for new versions. Choose what it does when one comes out.</string>
     <string name="setup_update_off_sub">Check any time under Settings, Updates.</string>
     <!-- Setup's first page, under the safety note -->
-    <string name="setup_disclaimer">GearslipDesktop comes as is, with no warranty of any kind. You use it at your own risk. Twink Software LLC is not liable for any crash, injury, damage, fine or other loss that comes from using it.</string>
+    <string name="setup_disclaimer">GearslipDesktop comes as is, with no warranty of any kind. You use it at your own risk.</string>
     <!-- Favourites at the top of the car's Phone app -->
     <string name="favourites_title">Favourites</string>
     <string name="favourites_sub">People to call in one tap from the car</string>

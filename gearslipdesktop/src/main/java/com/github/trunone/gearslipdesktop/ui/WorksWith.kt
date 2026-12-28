@@ -25,15 +25,6 @@ object WorksWith {
     const val FLAG = "com.github.trunone.gearslipdesktop.works_with"
     const val ABOUT = "com.github.trunone.gearslipdesktop.about"
 
-    /** Where badge links point; the manifest's App Link filter matches the same. */
-    const val LINK_HOST = "twinksoftware.github.io"
-    const val LINK_PATH = "/gearslip/works-with"
-
-    val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
-
-    fun isBadgeLink(uri: android.net.Uri): Boolean =
-        uri.scheme == "https" && uri.host == LINK_HOST && uri.path?.startsWith(LINK_PATH) == true
-
     class Declared(val packageName: String, val label: String, val about: String?)
 
     private fun meta(manager: PackageManager, pkg: String): Bundle? =

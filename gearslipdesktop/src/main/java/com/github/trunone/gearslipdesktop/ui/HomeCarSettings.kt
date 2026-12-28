@@ -91,11 +91,10 @@ enum class CarGroup(@param:StringRes val title: Int) {
 
     // Gearslip's own settings, listed in Home's App card rather than the Car one.
     PERMISSIONS(R.string.perm_section),
-    USAGE(R.string.settings_usage_notes),
     ABOUT(R.string.settings_about),
     ;
 
-    val isApp: Boolean get() = this == PERMISSIONS || this == USAGE || this == ABOUT
+    val isApp: Boolean get() = this == PERMISSIONS || this == ABOUT
 }
 
 /** The icon beside each group on Home. */
@@ -112,7 +111,7 @@ private val CarGroup.icon: androidx.compose.ui.graphics.vector.ImageVector
         CarGroup.WARNINGS -> androidx.compose.material.icons.Icons.Filled.Warning
         CarGroup.MORE -> HomeIcons.Tune
         CarGroup.PERMISSIONS -> androidx.compose.material.icons.Icons.Filled.Lock
-        CarGroup.USAGE, CarGroup.ABOUT -> androidx.compose.material.icons.Icons.Filled.Info
+        CarGroup.ABOUT -> androidx.compose.material.icons.Icons.Filled.Info
     }
 
 @Composable
@@ -336,7 +335,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             browserEngine.label,
             str(if (browserAdBlock) R.string.summary_adblock_on else R.string.summary_adblock_off),
         )
-        CarGroup.PERMISSIONS, CarGroup.USAGE, CarGroup.ABOUT -> emptyList()
+        CarGroup.PERMISSIONS, CarGroup.ABOUT -> emptyList()
         CarGroup.MORE -> listOf(
             str(if (experimental) R.string.summary_experimental_shown else R.string.summary_experimental_hidden),
         )
@@ -470,10 +469,6 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
                     CarInspectionSection(onOpenApiTest)
                 }
                 CarGroup.PERMISSIONS -> PermissionsSection(titled = false)
-                CarGroup.USAGE -> {
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    SettingsSection(null, header = usageStatsIntro(context)) { UsageStatsRows() }
-                }
                 CarGroup.ABOUT -> {
                     AboutSection(onReplayTutorial)
                     if (com.github.trunone.gearslipdesktop.BuildConfig.DEBUG) DebugSection()
@@ -683,7 +678,7 @@ val appColors by CarSettings.appColors.collectAsState()
                 Toggle(stringResource(R.string.car_app_commands), appCommands, CarSettings::setAppCommands, note = stringResource(R.string.car_app_commands_note))
             }
         }
-        CarGroup.PERMISSIONS, CarGroup.USAGE, CarGroup.ABOUT -> Unit
+        CarGroup.PERMISSIONS, CarGroup.ABOUT -> Unit
         CarGroup.CONNECTION -> ConnectionRows()
         CarGroup.PLACES -> Unit
         CarGroup.WARNINGS -> {

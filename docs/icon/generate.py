@@ -1,4 +1,5 @@
 import math
+import os
 
 def pt(cx, cy, r, deg):
     a = math.radians(deg - 90)
@@ -169,7 +170,8 @@ mono_xml = f'''<?xml version="1.0" encoding="utf-8"?>
 </vector>
 '''
 
-out = '/tmp/claude-1000/-home-seb-AABrowser/dadb0938-9338-4349-968f-4a89bc8de777/scratchpad/icon'
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out')
+os.makedirs(out, exist_ok=True)
 open(f'{out}/ic_launcher_background.xml', 'w').write(bg_xml)
 open(f'{out}/ic_launcher_foreground.xml', 'w').write(fg_xml)
 open(f'{out}/ic_launcher_monochrome.xml', 'w').write(mono_xml)
