@@ -107,7 +107,7 @@ internal fun HomeAppSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
                 SettingsRow(
                     stringResource(R.string.settings_whats_new),
                     Modifier.clickable { GearslipLinks.open(context, GearslipLinks.RELEASE_NOTES) },
-                    subtitle = stringResource(R.string.settings_whats_new_sub, BuildConfig.VERSION_NAME.substringBefore('+')),
+                    subtitle = stringResource(R.string.settings_whats_new_sub, BuildConfig.GIT_TAG),
                     icon = Icons.Filled.Star,
                     trailing = { Arrow() },
                 )

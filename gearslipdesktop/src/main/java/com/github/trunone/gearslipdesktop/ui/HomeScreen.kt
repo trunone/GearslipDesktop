@@ -193,9 +193,9 @@ private fun WhatsNewCard() {
     Spacer(Modifier.height(16.dp))
     SettingsCard {
         SettingsRow(
-            stringResource(R.string.home_intro_title_version, BuildConfig.VERSION_NAME.substringBefore('+')),
+            stringResource(R.string.home_intro_title_version, BuildConfig.GIT_TAG),
             Modifier.clickable { GearslipLinks.open(context, GearslipLinks.RELEASE_NOTES) },
-            subtitle = stringResource(R.string.settings_whats_new_sub, BuildConfig.VERSION_NAME.substringBefore('+')),
+            subtitle = stringResource(R.string.settings_whats_new_sub, BuildConfig.GIT_TAG),
             icon = Icons.Filled.Star,
             trailing = { androidx.compose.material3.TextButton(onClick = { WhatsNew.hide(context) }) { Text(stringResource(R.string.home_intro_hide)) } },
         )

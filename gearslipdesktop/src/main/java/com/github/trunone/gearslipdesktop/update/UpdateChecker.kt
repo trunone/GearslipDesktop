@@ -245,8 +245,8 @@ object UpdateChecker {
     private fun checkNow(app: Context): State = runCatching { fetchNewest(channel(app)) }.fold(
         onSuccess = { release ->
             prefs(app).edit().putLong(KEY_CHECKED_AT, System.currentTimeMillis()).apply()
-            if (release != null && isNewer(release.version, BuildConfig.VERSION_NAME)) {
-                GearslipLog.i("update: ${release.version} is out (this is ${BuildConfig.VERSION_NAME})")
+            if (release != null && isNewer(release.version, BuildConfig.GIT_TAG)) {
+                GearslipLog.i("update: ${release.version} is out (this is ${BuildConfig.VERSION_NAME}, ${BuildConfig.GIT_TAG})")
                 save(app, release)
                 State.Available(release)
             } else {
@@ -412,7 +412,7 @@ object UpdateChecker {
         val app = context.applicationContext
         val version = prefs(app).getString(KEY_SILENT_VERSION, null) ?: return
         prefs(app).edit().remove(KEY_SILENT_VERSION).apply()
-        if (version != BuildConfig.VERSION_NAME) return
+        if (version != BuildConfig.GIT_TAG) return
         GearslipLog.i("update: now on $version, installed without asking")
         if (app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -581,7 +581,7 @@ object UpdateChecker {
             pageUrl = json.optString("pageUrl"),
             publishedAt = json.optLong("publishedAt", 0L),
         )
-        return release.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
+        return release.takeIf { isNewer(it.version, BuildConfig.GIT_TAG) }
     }
 
     /**

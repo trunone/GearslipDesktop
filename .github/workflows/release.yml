@@ -43,9 +43,9 @@ jobs:
       - name: Locate APK
         id: apk
         run: |
-          # The build moves its APKs to <root>/build/GearslipDesktop-<variant>.apk (see renameApk).
-          apk=build/GearslipDesktop-release.apk
-          test -f "$apk" || { echo "no APK at $apk"; ls -R build | head -50; exit 1; }
+          # The build moves its APKs to <root>/build/GearslipDesktop-release-<hash>.apk (see renameApk).
+          apk=$(ls build/GearslipDesktop-release-*.apk | head -n 1)
+          test -f "$apk" || { echo "no release APK in build"; ls -R build | head -50; exit 1; }
           echo "path=$apk" >> "$GITHUB_OUTPUT"
 
       - name: Create release

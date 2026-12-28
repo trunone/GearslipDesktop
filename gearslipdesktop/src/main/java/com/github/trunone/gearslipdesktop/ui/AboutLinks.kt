@@ -22,8 +22,8 @@ internal object GearslipLinks {
     const val CARS = "$SOURCE/blob/main/CARS.md"
     const val PRIVACY = "$SOURCE/blob/main/PRIVACY.md"
 
-    /** This version's release notes on GitHub; every release is tagged v plus its version name. */
-    val RELEASE_NOTES = "$SOURCE/releases/tag/v${com.github.trunone.gearslipdesktop.BuildConfig.VERSION_NAME.substringBefore('+')}"
+    /** This build's release notes on GitHub; every release is tagged v plus its delivery version. */
+    val RELEASE_NOTES = "$SOURCE/releases/tag/v${com.github.trunone.gearslipdesktop.BuildConfig.GIT_TAG}"
 
     fun open(context: Context, url: String) {
         runCatching {

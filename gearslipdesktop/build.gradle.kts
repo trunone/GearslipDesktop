@@ -24,15 +24,21 @@ val keystoreProperties = Properties().apply {
     ).firstOrNull { it.exists() }?.inputStream()?.use { load(it) }
 }
 
-// The version comes from the newest v* git tag, so a build can never disagree with its tag. A
-// build of the tagged commit is named after it ("0.4.0-beta"); anything later adds the commits
-// since and the commit ("0.4.0-beta+3.ba4374e"), so a test build can't pass for a release.
+// The version name is the short commit hash of the build, so every build names the exact commit
+// it came from and the release APK carries that hash too. The newest v* git tag still supplies
+// the version code and GIT_TAG (the delivery version used by the updater and release notes).
 // The version code is worked out from the numbers, ((major*100 + minor)*100 + patch)*10 + stage,
 // where stage is 1 for alpha, 2 for beta and 9 for a finished release. It only ever goes up as
-// long as minor and patch stay under 100. Changelog entries use the same number.
-class GitVersion(val name: String, val code: Int)
+// long as minor and patch stay under 100.
+class GitVersion(val name: String, val tag: String, val code: Int)
 
 val gitVersion: GitVersion = run {
+    val hash = runCatching {
+        providers.exec {
+            commandLine("git", "rev-parse", "--short=7", "HEAD")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim()
+    }.getOrNull().orEmpty().ifEmpty { "dev" }
     val described = runCatching {
         providers.exec {
             commandLine("git", "describe", "--tags", "--match", "v*", "--abbrev=7")
@@ -40,8 +46,8 @@ val gitVersion: GitVersion = run {
         }.standardOutput.asText.get().trim()
     }.getOrNull().orEmpty()
     val match = Regex("""^v((\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+))?)(?:-(\d+)-g([0-9a-f]+))?$""").find(described)
-        ?: return@run GitVersion("0.0.0-dev", 1) // no git or no tags, e.g. a source download
-    val (base, major, minor, patch, suffix, since, commit) = match.destructured
+        ?: return@run GitVersion(hash, "0.0.0-dev", 1) // no git or no tags, e.g. a source download
+    val (base, major, minor, patch, suffix, _, _) = match.destructured
     val stage = when (suffix.lowercase()) {
         "" -> 9
         "beta" -> 2
@@ -49,7 +55,8 @@ val gitVersion: GitVersion = run {
         else -> 0
     }
     GitVersion(
-        name = if (since.isEmpty()) base else "$base+$since.$commit",
+        name = hash,
+        tag = base,
         code = ((major.toInt() * 100 + minor.toInt()) * 100 + patch.toInt()) * 10 + stage,
     )
 }
@@ -69,8 +76,9 @@ android {
         minSdk = 31
         targetSdk = 37
         versionCode = gitVersion.code
-        // -PgearslipVersionName=0.1.99-test makes a build that thinks it's older, to try the updater.
+        // -PgearslipVersionName=... overrides the commit-hash version name when needed.
         versionName = project.findProperty("gearslipVersionName")?.toString() ?: gitVersion.name
+        buildConfigField("String", "GIT_TAG", "\"${gitVersion.tag}\"")
         manifestPlaceholders["appLabel"] = "GearslipDesktop"
     }
 
@@ -165,8 +173,13 @@ tasks.register("renameApk") {
             .filter { it.extension == "apk" }
             .toList()
             .forEach { apk ->
-                val renamed = File(rootBuildDir, "GearslipDesktop-${apk.parentFile.name}.apk")
-                apk.copyTo(renamed, overwrite = true)
+                val variant = apk.parentFile.name
+                val fileName = if (variant == "release") {
+                    "GearslipDesktop-release-${gitVersion.name}.apk"
+                } else {
+                    "GearslipDesktop-$variant.apk"
+                }
+                apk.copyTo(File(rootBuildDir, fileName), overwrite = true)
             }
     }
 }
