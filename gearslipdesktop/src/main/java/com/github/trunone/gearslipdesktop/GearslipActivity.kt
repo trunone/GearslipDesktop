@@ -22,13 +22,19 @@ import com.github.trunone.gearslipdesktop.car.CarEnvironment
 import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
+import com.github.trunone.gearslipdesktop.car.DesktopAppsLayout
+import com.github.trunone.gearslipdesktop.car.DesktopStart
 import com.github.trunone.gearslipdesktop.dashboard.DashboardScreen
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppNotifications
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppPickerRequest
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppSlot
 import com.github.trunone.gearslipdesktop.desktop.DesktopDisplay
 import com.github.trunone.gearslipdesktop.desktop.DesktopLaunchPlan
 import com.github.trunone.gearslipdesktop.desktop.DesktopModeFallbackScreen
 import com.github.trunone.gearslipdesktop.desktop.desktopFallbackWarning
 import com.github.trunone.gearslipdesktop.desktop.planDesktopLaunch
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import com.github.trunone.gearslipdesktop.ui.ApiTestModeScreen
@@ -36,6 +42,16 @@ import com.github.trunone.gearslipdesktop.ui.GearslipApp
 import com.github.trunone.gearslipdesktop.ui.GearslipTheme
 import java.io.FileInputStream
 import java.io.FileOutputStream
+
+/** Combined inputs driving the Desktop Apps shortcut notifications while connected. */
+private data class DesktopAppNotifState(
+    val connected: Boolean = false,
+    val start: DesktopStart = DesktopStart.SYSTEM_DEFAULT,
+    val appsMode: Boolean = false,
+    val layout: DesktopAppsLayout = DesktopAppsLayout.SINGLE,
+    val primary: String? = null,
+    val secondary: String? = null,
+)
 
 /**
  * Hosts the phone UI and, for now, the car session itself.
@@ -179,6 +195,9 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     /** Whether the phone showed Gearslip when the car's intent arrived; see [stepAside]. */
     private var shownOnPhone = false
+    /** A notification tapped to open a desktop app picker, handed to the Compose UI. */
+    private val desktopPickerRequest = MutableStateFlow<DesktopAppPickerRequest?>(null)
+    private var desktopPickerRequestId = 0L
     private var stepAsideOnVideo = false
     private val carApproval = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult(),
@@ -214,12 +233,18 @@ class GearslipActivity : ComponentActivity(), Projection {
         }
         CarSettings.init(this)
         watchDesktopStartChanges()
+        watchDesktopAppNotifications()
         CarInspection.init(this)
         AppSettings.applyGearslipEnabled(this)
 
         setContent {
+            val pickerRequest by desktopPickerRequest.collectAsState()
             GearslipTheme {
-                GearslipApp(onDisconnect = { closeAccessory("Disconnect was pressed on the phone") })
+                GearslipApp(
+                    onDisconnect = { closeAccessory("Disconnect was pressed on the phone") },
+                    desktopAppRequest = pickerRequest,
+                    onDesktopAppRequestHandled = { desktopPickerRequest.value = null },
+                )
             }
         }
 
@@ -230,6 +255,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         if (BuildConfig.DEBUG) registerReceiver(debugInputReceiver, IntentFilter(ACTION_DEBUG_INPUT), RECEIVER_EXPORTED)
         if (BuildConfig.DEBUG) registerReceiver(debugKeyReceiver, IntentFilter(ACTION_DEBUG_KEY), RECEIVER_EXPORTED)
         handleIntent(intent)
+        handleDesktopPickerIntent(intent)
     }
 
     override fun onStart() {
@@ -249,11 +275,15 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
+        handleDesktopPickerIntent(intent)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        desktopPickerRequest.value = null
+        DesktopAppNotifications.cancel(this)
         com.github.trunone.gearslipdesktop.wireless.WirelessLink.onConnected = null
         com.github.trunone.gearslipdesktop.wireless.WirelessLink.sessionWaiting = null
         com.github.trunone.gearslipdesktop.wireless.WirelessLink.onGaveUp = null
@@ -349,6 +379,42 @@ class GearslipActivity : ComponentActivity(), Projection {
                     }
                     pendingDesktopStart = restart
                     mainHandler.postDelayed(restart, DESKTOP_SWITCH_SETTLE_MS)
+                }
+        }
+    }
+
+    /**
+     * Keeps the Desktop Apps shortcut notifications in step with the connection and the chosen
+     * apps: one for Full screen, two for Split screen, none outside connected Desktop Apps mode.
+     */
+    private fun watchDesktopAppNotifications() {
+        lifecycleScope.launch {
+            combine(
+                SessionStatus.state,
+                CarSettings.carMode,
+                CarSettings.desktopStart,
+                CarSettings.desktopAppsMode,
+                CarSettings.desktopAppsLayout,
+            ) { status, mode, start, appsMode, layout ->
+                DesktopAppNotifState(
+                    connected = status.phase == SessionStatus.Phase.PROJECTING && mode == CarMode.DESKTOP,
+                    start = start,
+                    appsMode = appsMode,
+                    layout = layout,
+                )
+            }
+                .combine(CarSettings.desktopAppsPrimary) { state, primary -> state.copy(primary = primary) }
+                .combine(CarSettings.desktopAppsSecondary) { state, secondary -> state.copy(secondary = secondary) }
+                .collect { state ->
+                    DesktopAppNotifications.update(
+                        this@GearslipActivity,
+                        connected = state.connected,
+                        start = state.start,
+                        appsMode = state.appsMode,
+                        layout = state.layout,
+                        primary = state.primary,
+                        secondary = state.secondary,
+                    )
                 }
         }
     }
@@ -568,6 +634,13 @@ class GearslipActivity : ComponentActivity(), Projection {
         val display = desktop ?: return
         desktop = null
         display.stop()
+    }
+
+    /** A shortcut notification brought GearslipDesktop forward to open one of the app pickers. */
+    private fun handleDesktopPickerIntent(intent: Intent?) {
+        if (intent?.action != DesktopAppNotifications.ACTION_OPEN_APP_PICKER) return
+        val slot = DesktopAppSlot.fromId(intent.getStringExtra(DesktopAppNotifications.EXTRA_APP_SLOT)) ?: return
+        desktopPickerRequest.value = DesktopAppPickerRequest(++desktopPickerRequestId, slot)
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -824,6 +897,7 @@ class GearslipActivity : ComponentActivity(), Projection {
      * Bluetooth and Wi-Fi.
      */
     private fun closeAccessory(why: String, goodbye: Boolean = true, stopWireless: Boolean = true) {
+        DesktopAppNotifications.cancel(this)
         runner?.stop(why, goodbye)
         SessionReport.print()
         runCatching { descriptor?.close() }

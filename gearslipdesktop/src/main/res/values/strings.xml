@@ -574,4 +574,15 @@
     <string name="desktop_apps_no_results">No apps found.</string>
     <string name="desktop_apps_selected">Selected</string>
     <string name="desktop_apps_loading">Loading apps…</string>
+
+    <!-- Desktop Apps shortcut notifications -->
+    <string name="desktop_app_notif_channel">Car screen apps</string>
+    <string name="desktop_app_notif_channel_desc">Shortcuts to choose which apps appear on the car screen while connected in Desktop mode.</string>
+    <string name="desktop_app_notif_full_title">App on car screen</string>
+    <string name="desktop_app_notif_left_title">Left app on car screen</string>
+    <string name="desktop_app_notif_right_title">Right app on car screen</string>
+    <string name="desktop_app_notif_current">%1$s · Tap to change</string>
+    <string name="desktop_app_notif_none">No app chosen · Tap to choose one</string>
+    <string name="desktop_app_notif_unavailable">Unavailable app · Tap to change</string>
+    <string name="desktop_app_notif_action">Change</string>
 </resources>

@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.SessionStatus
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppPickerRequest
 
 @Composable
 fun HomeScreen(
@@ -77,6 +78,8 @@ fun HomeScreen(
     onOpenLogs: () -> Unit,
     onDisconnect: () -> Unit,
     onOpenCarGroup: (CarGroup) -> Unit,
+    desktopAppRequest: DesktopAppPickerRequest? = null,
+    onDesktopAppRequestHandled: () -> Unit = {},
 ) {
     val status by SessionStatus.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -120,7 +123,11 @@ fun HomeScreen(
                         }
                     }
                     Spacer(Modifier.height(24.dp))
-                    HomeCarSettings(onOpenCarGroup)
+                    HomeCarSettings(
+                        onOpenCarGroup,
+                        desktopAppRequest = desktopAppRequest,
+                        onDesktopAppRequestHandled = onDesktopAppRequestHandled,
+                    )
                     Spacer(Modifier.height(24.dp))
                     HomeAppSettings(onOpenCarGroup)
                     Spacer(Modifier.height(24.dp))

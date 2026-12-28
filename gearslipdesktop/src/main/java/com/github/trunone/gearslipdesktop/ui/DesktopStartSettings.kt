@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -69,6 +70,8 @@ import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.DesktopAppsLayout
 import com.github.trunone.gearslipdesktop.car.DesktopStart
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppPickerRequest
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppSlot
 import com.github.trunone.gearslipdesktop.desktop.RecentApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,7 +83,10 @@ import kotlinx.coroutines.withContext
  * saved options when the other is selected.
  */
 @Composable
-internal fun DesktopStartRow() {
+internal fun DesktopStartRow(
+    desktopAppRequest: DesktopAppPickerRequest? = null,
+    onDesktopAppRequestHandled: () -> Unit = {},
+) {
     val context = LocalContext.current
     val mode by CarSettings.desktopStart.collectAsState()
     val component by CarSettings.desktopStartApp.collectAsState()
@@ -89,6 +95,20 @@ internal fun DesktopStartRow() {
     val primary by CarSettings.desktopAppsPrimary.collectAsState()
     val secondary by CarSettings.desktopAppsSecondary.collectAsState()
     var open by remember { mutableStateOf(false) }
+    var openPage by remember { mutableStateOf(StartPage.ROOT) }
+    var openKey by remember { mutableStateOf(0L) }
+    LaunchedEffect(desktopAppRequest) {
+        val request = desktopAppRequest ?: return@LaunchedEffect
+        if (CarSettings.desktopStart.value == DesktopStart.NONE && CarSettings.desktopAppsMode.value) {
+            openPage = when (request.slot) {
+                DesktopAppSlot.FULL, DesktopAppSlot.LEFT -> StartPage.APPS_PRIMARY
+                DesktopAppSlot.RIGHT -> StartPage.APPS_SECONDARY
+            }
+            openKey += 1
+            open = true
+        }
+        onDesktopAppRequestHandled()
+    }
     val appsSelected = mode == DesktopStart.NONE && appsMode
     val chosen = remember(component) { startAppLabel(context, component) }
     val primaryInfo = remember(primary) { startAppLabel(context, primary) }
@@ -104,10 +124,14 @@ internal fun DesktopStartRow() {
         mode == DesktopStart.APP && !component.isNullOrBlank() -> stringResource(R.string.desktop_start_current_missing)
         else -> stringResource(R.string.desktop_start_current_system)
     }
-    if (open) DesktopStartPage(onDismiss = { open = false })
+    if (open) key(openKey) { DesktopStartPage(initialPage = openPage, onDismiss = { open = false }) }
     SettingsRow(
         stringResource(R.string.desktop_start_title),
-        Modifier.clickable { open = true },
+        Modifier.clickable {
+            openPage = StartPage.ROOT
+            openKey += 1
+            open = true
+        },
         subtitle = current + "\n" + stringResource(R.string.desktop_start_note),
         trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
     )
@@ -117,9 +141,9 @@ private enum class StartPage { ROOT, LAUNCHERS, APPS_PRIMARY, APPS_SECONDARY }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DesktopStartPage(onDismiss: () -> Unit) {
+private fun DesktopStartPage(initialPage: StartPage, onDismiss: () -> Unit) {
     val layout by CarSettings.desktopAppsLayout.collectAsState()
-    var page by remember { mutableStateOf(StartPage.ROOT) }
+    var page by remember { mutableStateOf(initialPage) }
     val back: () -> Unit = { if (page == StartPage.ROOT) onDismiss() else page = StartPage.ROOT }
     val title = when (page) {
         StartPage.ROOT -> stringResource(R.string.desktop_start_title)

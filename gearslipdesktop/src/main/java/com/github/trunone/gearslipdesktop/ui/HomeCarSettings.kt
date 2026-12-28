@@ -44,6 +44,7 @@ import com.github.trunone.gearslipdesktop.car.CarMode
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.Units
 import com.github.trunone.gearslipdesktop.car.VideoQuality
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppPickerRequest
 import com.github.trunone.gearslipdesktop.desktop.desktopShizukuWarning
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 
@@ -89,7 +90,12 @@ private fun unitChoices() = listOf(
  * reach Dashboard, Desktop and Test modes, and the links to Connection and About.
  */
 @Composable
-internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeCarSettings(
+    onOpen: (CarGroup) -> Unit,
+    desktopAppRequest: DesktopAppPickerRequest? = null,
+    onDesktopAppRequestHandled: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val carMode by CarSettings.carMode.collectAsState()
     val units by CarSettings.units.collectAsState()
@@ -148,7 +154,10 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
                 when (carMode) {
                     CarMode.DESKTOP -> {
                         SettingsDivider()
-                        DesktopStartRow()
+                        DesktopStartRow(
+                            desktopAppRequest = desktopAppRequest,
+                            onDesktopAppRequestHandled = onDesktopAppRequestHandled,
+                        )
                         SettingsDivider()
                         DesktopModeShizukuWarning()
                     }

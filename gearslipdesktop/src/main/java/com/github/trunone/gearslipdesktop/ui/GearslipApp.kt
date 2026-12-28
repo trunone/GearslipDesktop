@@ -42,12 +42,20 @@ import com.github.trunone.gearslipdesktop.AppSettings
 import com.github.trunone.gearslipdesktop.BuildConfig
 import com.github.trunone.gearslipdesktop.CertProvider
 import com.github.trunone.gearslipdesktop.CarApi
+import com.github.trunone.gearslipdesktop.car.CarMode
+import com.github.trunone.gearslipdesktop.car.CarSettings
+import com.github.trunone.gearslipdesktop.car.DesktopStart
+import com.github.trunone.gearslipdesktop.desktop.DesktopAppPickerRequest
 
 private enum class Screen { HOME, LOGS, CAR_PREVIEW, CERT_SETUP, SETUP_GUIDE, HELP, CAR_GROUP, API_TEST }
 
 /** Three screens and a back stack of depth one: no navigation library needed. */
 @Composable
-fun GearslipApp(onDisconnect: () -> Unit) {
+fun GearslipApp(
+    onDisconnect: () -> Unit,
+    desktopAppRequest: DesktopAppPickerRequest? = null,
+    onDesktopAppRequestHandled: () -> Unit = {},
+) {
     val context = LocalContext.current
     val needsCertSetup = remember {
         !AppSettings.hasSkippedCertSetup(context) && !CertProvider.hasAnyCert(context)
@@ -68,6 +76,20 @@ fun GearslipApp(onDisconnect: () -> Unit) {
     var carGroup by rememberSaveable { mutableStateOf(CarGroup.SCREEN) }
     // Which API inspection row the Connection page opened for a live test.
     var apiTest by rememberSaveable { mutableStateOf(CarApi.VIDEO) }
+    // A shortcut notification's app picker request, held until Home's Desktop settings open it.
+    var desktopPicker by remember { mutableStateOf<DesktopAppPickerRequest?>(null) }
+    LaunchedEffect(desktopAppRequest) {
+        val request = desktopAppRequest ?: return@LaunchedEffect
+        if (CarSettings.carMode.value == CarMode.DESKTOP &&
+            CarSettings.desktopStart.value == DesktopStart.NONE &&
+            CarSettings.desktopAppsMode.value
+        ) {
+            desktopPicker = request
+            screen = Screen.HOME
+            backTo = Screen.HOME
+        }
+        onDesktopAppRequestHandled()
+    }
     BackHandler(enabled = screen != Screen.HOME) {
         screen = when (screen) {
             Screen.API_TEST -> Screen.CAR_GROUP
@@ -126,6 +148,8 @@ fun GearslipApp(onDisconnect: () -> Unit) {
                     onOpenLogs = { backTo = Screen.HOME; screen = Screen.LOGS },
                     onDisconnect = onDisconnect,
                     onOpenCarGroup = { carGroup = it; screen = Screen.CAR_GROUP },
+                    desktopAppRequest = desktopPicker,
+                    onDesktopAppRequestHandled = { desktopPicker = null },
                 )
                 Screen.CAR_GROUP -> CarGroupScreen(
                     carGroup,
