@@ -71,6 +71,7 @@ object CarSettings {
     private const val KEY_DENSITY = "car_density"
     private const val KEY_DESKTOP_MODE = "car_desktop_mode"
     private const val KEY_CAR_MODE = "car_mode"
+    private const val KEY_NORMAL_MODE = "car_normal_mode"
     private const val KEY_DESKTOP_START = "car_desktop_start"
     private const val KEY_DESKTOP_START_APP = "car_desktop_start_app"
     private const val KEY_DESKTOP_APPS_MODE = "car_desktop_apps_mode"
@@ -96,6 +97,9 @@ object CarSettings {
     private val carModeFlow = MutableStateFlow(CarMode.DESKTOP)
     private val desktopModeFlow = MutableStateFlow(true)
     private val testModeFlow = MutableStateFlow(false)
+
+    /** The Dashboard or Desktop mode Test mode was turned on over, restored when it turns off. */
+    private var lastNormalMode = CarMode.DESKTOP
     private val desktopStartFlow = MutableStateFlow(DesktopStart.SYSTEM_DEFAULT)
     private val desktopStartAppFlow = MutableStateFlow<String?>(null)
     private val desktopAppsModeFlow = MutableStateFlow(false)
@@ -255,6 +259,9 @@ object CarSettings {
         } else {
             CarMode.DASHBOARD
         }
+        val savedNormal = runCatching { CarMode.valueOf(AppSettings.getString(app, KEY_NORMAL_MODE, "")) }.getOrNull()
+            ?.takeIf { it != CarMode.TEST }
+        lastNormalMode = savedNormal ?: migratedMode.takeIf { it != CarMode.TEST } ?: CarMode.DESKTOP
         carModeFlow.value = migratedMode
         desktopModeFlow.value = migratedMode == CarMode.DESKTOP
         testModeFlow.value = migratedMode == CarMode.TEST
@@ -311,12 +318,27 @@ object CarSettings {
 
     fun setCarMode(mode: CarMode) {
         if (carModeFlow.value == mode) return
+        if (mode == CarMode.TEST) {
+            if (carModeFlow.value != CarMode.TEST) lastNormalMode = carModeFlow.value
+        } else {
+            lastNormalMode = mode
+        }
+        AppSettings.putString(app, KEY_NORMAL_MODE, lastNormalMode.name)
         carModeFlow.value = mode
         desktopModeFlow.value = mode == CarMode.DESKTOP
         testModeFlow.value = mode == CarMode.TEST
         AppSettings.putString(app, KEY_CAR_MODE, mode.name)
         AppSettings.putString(app, KEY_DESKTOP_MODE, (mode == CarMode.DESKTOP).toString())
         com.github.trunone.gearslipdesktop.audio.CarAudio.onDesktopModeChanged()
+    }
+
+    /** Turns Test mode on over the current mode, or restores the Dashboard/Desktop mode it replaced. */
+    fun setTestMode(on: Boolean) {
+        if (on) {
+            setCarMode(CarMode.TEST)
+        } else if (carModeFlow.value == CarMode.TEST) {
+            setCarMode(lastNormalMode)
+        }
     }
 
     /** Convenience switch for callers that only know Dashboard vs Desktop mode. */

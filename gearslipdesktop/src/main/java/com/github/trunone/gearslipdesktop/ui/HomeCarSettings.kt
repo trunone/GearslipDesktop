@@ -105,9 +105,10 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             videoList.firstOrNull { it.first == videoQuality }?.second.orEmpty(),
         )
         CarGroup.CONNECTION -> connectionSummary(context)
-        CarGroup.MORE -> listOf(
-            str(if (experimental) R.string.summary_experimental_shown else R.string.summary_experimental_hidden),
-        )
+        CarGroup.MORE -> buildList {
+            if (carMode == CarMode.TEST) add(str(R.string.summary_test_mode_on))
+            add(str(if (experimental) R.string.summary_experimental_shown else R.string.summary_experimental_hidden))
+        }
         CarGroup.PERMISSIONS, CarGroup.ABOUT -> emptyList()
     }.filter { it.isNotEmpty() }.joinToString(" · ")
 
@@ -120,47 +121,54 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
             modifier = Modifier.padding(start = 4.dp),
         )
         SettingsCard {
-            Choice(
-                stringResource(R.string.car_screen_mode),
-                listOf(
-                    CarMode.DASHBOARD to stringResource(R.string.car_screen_mode_dashboard),
-                    CarMode.DESKTOP to stringResource(R.string.car_desktop_mode),
-                    CarMode.TEST to stringResource(R.string.car_screen_mode_test),
-                ),
-                carMode,
-                CarSettings::setCarMode,
-                note = stringResource(R.string.car_screen_mode_note),
-            )
-            when (carMode) {
-                CarMode.DESKTOP -> {
-                    SettingsDivider()
-                    DesktopStartRow()
-                    SettingsDivider()
-                    DesktopModeShizukuWarning()
-                }
-                CarMode.DASHBOARD -> {
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.dashboard_mode_hint_title),
-                        subtitle = stringResource(R.string.dashboard_mode_hint),
-                        icon = Icons.Filled.Info,
-                    )
-                    SettingsDivider()
-                    Choice(
-                        stringResource(R.string.car_units),
-                        unitsList,
-                        units,
-                        CarSettings::setUnits,
-                        note = stringResource(R.string.dashboard_units_note),
-                    )
-                }
-                CarMode.TEST -> {
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.car_test_mode_hint_title),
-                        subtitle = stringResource(R.string.car_test_mode_hint),
-                        icon = Icons.Filled.Info,
-                    )
+            if (carMode == CarMode.TEST) {
+                // Test mode lives under More; while it is on, the normal car screen modes stay locked.
+                SettingsRow(
+                    stringResource(R.string.car_screen_mode),
+                    subtitle = stringResource(R.string.car_screen_mode_test_on),
+                    trailing = {
+                        Text(
+                            stringResource(R.string.car_screen_mode_test),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+            } else {
+                Choice(
+                    stringResource(R.string.car_screen_mode),
+                    listOf(
+                        CarMode.DASHBOARD to stringResource(R.string.car_screen_mode_dashboard),
+                        CarMode.DESKTOP to stringResource(R.string.car_desktop_mode),
+                    ),
+                    carMode,
+                    CarSettings::setCarMode,
+                    note = stringResource(R.string.car_screen_mode_note),
+                )
+                when (carMode) {
+                    CarMode.DESKTOP -> {
+                        SettingsDivider()
+                        DesktopStartRow()
+                        SettingsDivider()
+                        DesktopModeShizukuWarning()
+                    }
+                    CarMode.DASHBOARD -> {
+                        SettingsDivider()
+                        SettingsRow(
+                            stringResource(R.string.dashboard_mode_hint_title),
+                            subtitle = stringResource(R.string.dashboard_mode_hint),
+                            icon = Icons.Filled.Info,
+                        )
+                        SettingsDivider()
+                        Choice(
+                            stringResource(R.string.car_units),
+                            unitsList,
+                            units,
+                            CarSettings::setUnits,
+                            note = stringResource(R.string.dashboard_units_note),
+                        )
+                    }
+                    CarMode.TEST -> Unit
                 }
             }
             CarGroup.entries
@@ -238,9 +246,12 @@ internal fun CarGroupScreen(
                 CarGroup.CONNECTION -> {
                     SettingsCard { ConnectionRows() }
                     CertificateSection()
-                    CarInspectionSection(onOpenApiTest)
                 }
-                CarGroup.MORE -> SettingsCard { MoreRows() }
+                CarGroup.MORE -> {
+                    SettingsCard { TestModeRows() }
+                    CarInspectionSection(onOpenApiTest)
+                    SettingsCard { MoreRows() }
+                }
                 CarGroup.PERMISSIONS -> PermissionsSection(titled = false)
                 CarGroup.ABOUT -> AboutSection(onReplayTutorial)
             }
@@ -266,6 +277,17 @@ private fun VideoAndUnitsRows() {
         units,
         CarSettings::setUnits,
         note = stringResource(R.string.dashboard_units_note),
+    )
+}
+
+@Composable
+private fun TestModeRows() {
+    val testMode by CarSettings.testMode.collectAsState()
+    Toggle(
+        stringResource(R.string.car_screen_mode_test),
+        testMode,
+        CarSettings::setTestMode,
+        note = stringResource(if (testMode) R.string.car_test_mode_hint else R.string.car_test_mode_toggle_note),
     )
 }
 

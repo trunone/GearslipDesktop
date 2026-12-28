@@ -61,6 +61,37 @@ class CarModeTest {
     }
 
     @Test
+    fun turningTestModeOffRestoresThePreviousNormalMode() {
+        CarSettings.init(context)
+        CarSettings.setCarMode(CarMode.DASHBOARD)
+        CarSettings.setTestMode(true)
+        assertEquals(CarMode.TEST, CarSettings.carMode.value)
+        assertTrue(CarSettings.testMode.value)
+
+        CarSettings.setTestMode(false)
+        assertEquals(CarMode.DASHBOARD, CarSettings.carMode.value)
+        assertFalse(CarSettings.desktopMode.value)
+        assertFalse(CarSettings.testMode.value)
+
+        CarSettings.setCarMode(CarMode.DESKTOP)
+        CarSettings.setTestMode(true)
+        CarSettings.init(context)
+        assertEquals(CarMode.TEST, CarSettings.carMode.value)
+        CarSettings.setTestMode(false)
+        assertEquals(CarMode.DESKTOP, CarSettings.carMode.value)
+        assertTrue(CarSettings.desktopMode.value)
+    }
+
+    @Test
+    fun choosingANormalModeExplicitlyLeavesTestMode() {
+        CarSettings.init(context)
+        CarSettings.setTestMode(true)
+        CarSettings.setCarMode(CarMode.DASHBOARD)
+        assertFalse(CarSettings.testMode.value)
+        assertEquals(CarMode.DASHBOARD, CarSettings.carMode.value)
+    }
+
+    @Test
     fun onlyDesktopModeUsesShizukuAudio() {
         CarSettings.init(context)
         CarSettings.setCarMode(CarMode.DASHBOARD)

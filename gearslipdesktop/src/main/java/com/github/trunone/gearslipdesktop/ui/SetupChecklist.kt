@@ -282,9 +282,9 @@ internal fun PageBar(c: IntroColors, current: Int, count: Int) {
 }
 
 /**
- * Which screen the car gets: the sensor Dashboard, desktop mode streaming the phone's own
- * screen and apps, or Test mode for driving the car's APIs from the phone. Choosing one saves
- * it at once and the rest of setup only asks for that mode's needs.
+ * Which screen the car gets: the sensor Dashboard or desktop mode streaming the phone's own
+ * screen and apps. Choosing one saves it at once and the rest of setup only asks for that
+ * mode's needs. Test mode is turned on from Car > More.
  */
 @Composable
 private fun ModePage() {
@@ -295,21 +295,26 @@ private fun ModePage() {
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
+    if (carMode == CarMode.TEST) {
+        Text(
+            stringResource(R.string.car_screen_mode_test_on),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
     AudioCard(
         stringResource(R.string.car_screen_mode_dashboard), null,
         stringResource(R.string.setup_mode_dashboard_body),
         selected = carMode == CarMode.DASHBOARD,
+        enabled = carMode != CarMode.TEST,
     ) { CarSettings.setCarMode(CarMode.DASHBOARD) }
     AudioCard(
         stringResource(R.string.car_desktop_mode), null,
         stringResource(R.string.setup_mode_desktop_body),
         selected = carMode == CarMode.DESKTOP,
+        enabled = carMode != CarMode.TEST,
     ) { CarSettings.setCarMode(CarMode.DESKTOP) }
-    AudioCard(
-        stringResource(R.string.car_screen_mode_test), null,
-        stringResource(R.string.setup_mode_test_body),
-        selected = carMode == CarMode.TEST,
-    ) { CarSettings.setCarMode(CarMode.TEST) }
     if (carMode == CarMode.DESKTOP) DesktopModeShizukuWarning()
 }
 

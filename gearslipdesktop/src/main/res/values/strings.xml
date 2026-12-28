@@ -338,11 +338,13 @@
     <string name="car_screen_mode_note">What the car\'s screen shows. Applies on the next connection.</string>
     <string name="car_screen_mode_dashboard">Dashboard</string>
     <string name="car_screen_mode_test">Test mode</string>
+    <string name="car_screen_mode_test_on">Test mode is on. Turn it off under More to choose Dashboard or Desktop.</string>
+    <string name="summary_test_mode_on">Test mode on</string>
     <string name="dashboard_mode_hint_title">Sensor dashboard</string>
     <string name="dashboard_mode_hint">Shows the car\'s speed, acceleration and rotation as gauges. Tap the screen to switch to GPS with a globe and satellite sky map, and tap again to return. Uses the phone\'s GPS when the car has none.</string>
     <string name="dashboard_units_note">Speed in km/h (Metric) or mph (Imperial) on the Dashboard.</string>
-    <string name="car_test_mode_hint_title">API test mode</string>
-    <string name="car_test_mode_hint">No dashboard or desktop is started and sound is not captured. On the phone open Car, then Connection, then Car API inspection to inspect and test the car\'s APIs.</string>
+    <string name="car_test_mode_toggle_note">For inspecting and testing the car\'s APIs from the phone. While Test mode is on, Dashboard and Desktop are disabled. Applies on the next connection.</string>
+    <string name="car_test_mode_hint">No dashboard or desktop is started and sound is not captured. Car API inspection is below; reconnect to test the car\'s APIs.</string>
     <string name="car_screen_video_title">Video and units</string>
     <string name="car_desktop_shizuku_missing">Desktop mode needs the free Shizuku app. Install it, start it and allow GearslipDesktop; until then the car screen shows a warning instead of your home screen.</string>
     <string name="car_desktop_shizuku_permission">Allow GearslipDesktop to use Shizuku; until then the car screen shows a warning instead of your home screen.</string>
@@ -384,7 +386,6 @@
     <string name="setup_mode_body">Choose what the car\'s screen shows. You can switch it later on the phone under Car.</string>
     <string name="setup_mode_dashboard_body">A driving dashboard with speed, acceleration and rotation gauges. Tap the screen for GPS, a globe and satellite positions.</string>
     <string name="setup_mode_desktop_body">Your phone\'s own home screen and apps on the car screen. Needs Shizuku.</string>
-    <string name="setup_mode_test_body">For testing the car\'s Android Auto APIs from the phone: no dashboard or desktop, and phone sound is not captured.</string>
     <string name="setup_page_permissions">Permissions</string>
     <string name="setup_page_settings">App settings</string>
     <string name="setup_skip">Skip</string>
@@ -433,7 +434,7 @@
 
     <string name="api_test_test_mode">Test mode</string>
     <string name="api_test_test_mode_on_note">Connected in Test mode. Normal dashboard and desktop communication are off; test pages on the phone drive the car\'s APIs.</string>
-    <string name="api_test_test_mode_off_note">Test mode is off. Set Car screen to Test mode and reconnect to send test data.</string>
+    <string name="api_test_test_mode_off_note">Test mode is off. Turn on Test mode under Car, More and reconnect to send test data.</string>
     <string name="api_test_test_mode_no_session">Connect to a car in Test mode to test its APIs.</string>
     <string name="api_test_hint_off">Test mode is off. Set Car screen to Test mode, then reconnect to send test data.</string>
     <string name="api_test_open">Open channel</string>
@@ -474,7 +475,7 @@
     <string name="api_test_audio_all_channels_label">All channels</string>
     <string name="api_test_audio_too_many_channels">Test tone supports up to %1$d channels.</string>
     <string name="test_mode_screen_title">API test mode</string>
-    <string name="test_mode_screen_message">Connected for Android Auto API testing. Use the phone under Car, Connection, Car API inspection.</string>
+    <string name="test_mode_screen_message">Connected for Android Auto API testing. Use the phone under Car, More, Car API inspection.</string>
 
     <string name="api_test_mic_start">Start recording</string>
     <string name="api_test_mic_stop">Stop recording</string>
