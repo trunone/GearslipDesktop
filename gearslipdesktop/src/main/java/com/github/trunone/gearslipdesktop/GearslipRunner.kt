@@ -17,6 +17,7 @@ import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
 import com.github.trunone.gearslipdesktop.status.MediaStatusReporter
 import com.github.trunone.gearslipdesktop.status.NavigationStatusReporter
+import com.github.trunone.gearslipdesktop.status.PhoneNotifications
 import com.github.trunone.gearslipdesktop.status.PhoneStatusReporter
 import java.io.IOException
 import com.github.trunone.gearslipdesktop.protocol.InputProtocol
@@ -951,6 +952,7 @@ class GearslipRunner(
         phoneStatus = null
         navStatus?.stop()
         navStatus = null
+        PhoneNotifications.clear()
     }
 
     /** The car's microphone, for the Test mode microphone page. */

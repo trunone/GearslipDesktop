@@ -426,5 +426,6 @@ object CarSettings {
     fun setNavNotificationsEnabled(on: Boolean) {
         navNotificationsFlow.value = on
         AppSettings.putString(app, AppSettings.KEY_NAV_NOTIFICATIONS, on.toString())
+        if (!on) com.github.trunone.gearslipdesktop.status.PhoneNotifications.clear()
     }
 }

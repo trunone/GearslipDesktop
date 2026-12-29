@@ -143,9 +143,11 @@
             android:foregroundServiceType="connectedDevice" />
 
         <!--
-          Reads active media sessions and maps' navigation notifications, only to report media
-          and navigation status to the car's own screens. Inert until notification access is
-          granted in Android's settings.
+          Reads active media sessions and maps' navigation notifications to report media and
+          navigation status to the car's own screens. When the experimental "Notifications on
+          navigation status" option is on, it also keeps the latest new notification in memory to
+          show briefly on that channel. Inert until notification access is granted in Android's
+          settings.
         -->
         <service
             android:name=".status.StatusNotificationListener"

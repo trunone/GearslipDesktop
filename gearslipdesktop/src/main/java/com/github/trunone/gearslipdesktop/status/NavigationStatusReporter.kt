@@ -148,7 +148,7 @@ class NavigationStatusReporter(
             sendOnChannel(StatusMessages.NAV_STATUS, StatusMessages.navStatus(status))
             log.i("nav status: -> ${statusName(status)}")
             sentStatus = status
-            if (status == StatusMessages.NAV_INACTIVE) {
+            if (status == StatusMessages.NAV_INACTIVE || status == StatusMessages.NAV_REROUTING) {
                 sentTurn = null
                 sentDistance = null
             }

@@ -127,6 +127,31 @@ class NavigationStatusReporterTest {
     }
 
     @Test
+    fun `turn and distance are resent after rerouting ends`() {
+        val rig = Rig(notifications = true, turn = turn)
+        rig.start(0)
+        rig.step(0)
+        assertEquals(3, rig.sent.size)
+        assertEquals("Main St", road(rig.sent[1]))
+
+        rig.turn = turn.copy(rerouting = true)
+        rig.step(1_000)
+        assertEquals(4, rig.sent.size)
+        assertEquals(StatusMessages.NAV_STATUS, rig.sent[3].id)
+        assertEquals(StatusMessages.NAV_REROUTING, navStatus(rig.sent[3]))
+
+        rig.turn = turn
+        rig.step(2_000)
+        assertEquals(7, rig.sent.size)
+        assertEquals(StatusMessages.NAV_STATUS, rig.sent[4].id)
+        assertEquals(StatusMessages.NAV_ACTIVE, navStatus(rig.sent[4]))
+        assertEquals(StatusMessages.NAV_TURN, rig.sent[5].id)
+        assertEquals("Main St", road(rig.sent[5]))
+        assertEquals(StatusMessages.NAV_DISTANCE, rig.sent[6].id)
+        assertEquals(200, Wire.varint(Wire.fields(rig.sent[6].body), 1)?.toInt())
+    }
+
+    @Test
     fun `car stop suppresses notifications`() {
         val rig = Rig(notifications = true)
         rig.start(0)

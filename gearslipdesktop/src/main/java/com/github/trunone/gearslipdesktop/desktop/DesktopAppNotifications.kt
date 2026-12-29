@@ -16,6 +16,8 @@ import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.car.DesktopAppsLayout
 import com.github.trunone.gearslipdesktop.car.DesktopStart
 import com.github.trunone.gearslipdesktop.ui.startAppLabel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Ongoing shortcut notification(s) shown on the phone while the car is connected in Desktop mode
@@ -30,7 +32,7 @@ object DesktopAppNotifications {
     private const val ID_PRIMARY = 5201
     private const val ID_SECONDARY = 5202
 
-    fun update(
+    suspend fun update(
         context: Context,
         connected: Boolean,
         start: DesktopStart,
@@ -47,11 +49,12 @@ object DesktopAppNotifications {
         }
         val manager = app.getSystemService(NotificationManager::class.java)
         ensureChannel(app, manager)
+        val labels = withContext(Dispatchers.IO) { shortcuts.map { startAppLabel(app, it.component) } }
         val first = shortcuts.first()
-        post(app, ID_PRIMARY, first)
+        post(app, ID_PRIMARY, first, labels[0])
         val second = shortcuts.getOrNull(1)
         if (second != null) {
-            post(app, ID_SECONDARY, second)
+            post(app, ID_SECONDARY, second, labels[1])
         } else {
             NotificationManagerCompat.from(app).cancel(ID_SECONDARY)
         }
@@ -80,7 +83,7 @@ object DesktopAppNotifications {
         manager.createNotificationChannel(channel)
     }
 
-    private fun post(context: Context, id: Int, shortcut: DesktopAppShortcut) {
+    private fun post(context: Context, id: Int, shortcut: DesktopAppShortcut, label: String?) {
         val title = context.getString(
             when (shortcut.slot) {
                 DesktopAppSlot.FULL -> R.string.desktop_app_notif_full_title
@@ -88,7 +91,6 @@ object DesktopAppNotifications {
                 DesktopAppSlot.RIGHT -> R.string.desktop_app_notif_right_title
             },
         )
-        val label = startAppLabel(context, shortcut.component)
         val text = when {
             shortcut.component == null -> context.getString(R.string.desktop_app_notif_none)
             label != null -> context.getString(R.string.desktop_app_notif_current, label)
