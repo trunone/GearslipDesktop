@@ -222,15 +222,7 @@ class ShellService() : IShellService.Stub() {
                 .build()
             val chunk = sampleRate / 50 * channels * 2
             val minimum = AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
-            val r = ownIdentity {
-                AudioRecord.Builder()
-                    // Recorded as the shell, whose uid holds the right to record the phone's output.
-                    .setContext(ShellContext(base))
-                    .setAudioSource(REMOTE_SUBMIX)
-                    .setAudioFormat(format)
-                    .setBufferSizeInBytes(maxOf(minimum, chunk * 8))
-                    .build()
-            }
+            val r = ownIdentity { createSubmixRecorder(base, format, maxOf(minimum, chunk * 8)) }
             check(r.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord didn't initialize" }
             ownIdentity { r.startRecording() }
             record = r
@@ -260,6 +252,80 @@ class ShellService() : IShellService.Stub() {
     }
 
     @Volatile private var audioError: String? = null
+
+    /**
+     * Builds the REMOTE_SUBMIX recorder. The tagged paths make AudioRecord call AudioService's
+     * forceRemoteSubmixFullVolume for this recording, so the car gets full-level sound without
+     * changing any phone stream volume (media, alarm, ring, ...). If the hidden APIs are
+     * unavailable, fall back to a plain submix recorder that still changes no phone volume.
+     */
+    @SuppressLint("MissingPermission", "WrongConstant", "PrivateApi")
+    private fun createSubmixRecorder(base: Context, format: AudioFormat, bufferSize: Int): AudioRecord {
+        val shell = ShellContext(base)
+        var firstError: Throwable? = null
+
+        val fixedByAttributes = runCatching {
+            val attributes = AudioAttributes.Builder()
+            AudioAttributes.Builder::class.java
+                .getMethod("setInternalCapturePreset", Int::class.javaPrimitiveType)
+                .invoke(attributes, REMOTE_SUBMIX)
+            AudioAttributes.Builder::class.java
+                .getMethod("addTag", String::class.java)
+                .invoke(attributes, FIXED_VOLUME_TAG)
+            val builder = AudioRecord.Builder()
+                .setContext(shell)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(bufferSize)
+            AudioRecord.Builder::class.java
+                .getMethod("setAudioAttributes", AudioAttributes::class.java)
+                .invoke(builder, attributes.build())
+            builder.build()
+        }.onFailure { firstError = it }.getOrNull()
+        if (fixedByAttributes != null) {
+            if (fixedByAttributes.state == AudioRecord.STATE_INITIALIZED) {
+                android.util.Log.i(LOG_TAG, "gearslip shell: audio capture is fixed-volume (attributes)")
+                return fixedByAttributes
+            }
+            runCatching { fixedByAttributes.release() }
+            if (firstError == null) firstError = IllegalStateException("fixed-volume attributes recorder did not initialize")
+        }
+
+        val fixedByTag = runCatching {
+            val builder = AudioRecord.Builder()
+                .setContext(shell)
+                .setAudioSource(REMOTE_SUBMIX)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(bufferSize)
+            val attributesField = AudioRecord.Builder::class.java.getDeclaredField("mAttributes")
+            attributesField.isAccessible = true
+            val attributes = attributesField.get(builder) as AudioAttributes
+            val tagsField = AudioAttributes::class.java.getDeclaredField("mTags")
+            tagsField.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            val tags = tagsField.get(attributes) as MutableSet<String>
+            tags.add(FIXED_VOLUME_TAG)
+            builder.build()
+        }.onFailure { if (firstError == null) firstError = it }.getOrNull()
+        if (fixedByTag != null) {
+            if (fixedByTag.state == AudioRecord.STATE_INITIALIZED) {
+                android.util.Log.i(LOG_TAG, "gearslip shell: audio capture is fixed-volume (tag)")
+                return fixedByTag
+            }
+            runCatching { fixedByTag.release() }
+            if (firstError == null) firstError = IllegalStateException("fixed-volume tag recorder did not initialize")
+        }
+
+        android.util.Log.i(
+            LOG_TAG,
+            "gearslip shell: fixed-volume audio unavailable (${firstError?.message}); using plain REMOTE_SUBMIX",
+        )
+        return AudioRecord.Builder()
+            .setContext(shell)
+            .setAudioSource(REMOTE_SUBMIX)
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(bufferSize)
+            .build()
+    }
 
     override fun audioError(): String? = audioError
 
@@ -324,6 +390,10 @@ class ShellService() : IShellService.Stub() {
 
         /** MediaRecorder.AudioSource.REMOTE_SUBMIX, a system-only source. */
         const val REMOTE_SUBMIX = 8
+
+        /** AudioRecord's hidden tag that keeps the remote submix at full volume without touching phone volumes. */
+        const val FIXED_VOLUME_TAG = "fixedVolume"
+        const val LOG_TAG = "GearslipShell"
 
         /** How far back recent apps look, and how many packages come back for the picker. */
         const val RECENT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
