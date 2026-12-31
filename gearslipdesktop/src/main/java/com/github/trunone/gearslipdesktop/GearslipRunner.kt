@@ -1365,9 +1365,22 @@ class GearslipRunner(
                 )
                 if (maxUnackedFromConfig != null) maxUnacked = maxOf(1, maxUnackedFromConfig)
                 val offered = indices.map { it.toInt() }
-                val preferred = vehicleProfile?.resolution?.let { want ->
-                    offered.firstOrNull { videoConfigs.getOrNull(it)?.resolutionName == want }
-                }
+                CarSettings.rememberCarScreenOptions(
+                    offered.ifEmpty { videoConfigs.indices.toList() }.mapNotNull { index ->
+                        val config = videoConfigs.getOrNull(index) ?: return@mapNotNull null
+                        val (width, height) = config.pixelSize() ?: return@mapNotNull null
+                        if (config.density <= 0) return@mapNotNull null
+                        com.github.trunone.gearslipdesktop.car.CarScreenOption(
+                            config.resolutionName, width, height, config.density,
+                        )
+                    },
+                )
+                val preferred = chooseVideoConfigIndex(
+                    offered = offered,
+                    resolutionName = { videoConfigs.getOrNull(it)?.resolutionName },
+                    preferredResolution = CarSettings.preferredResolution.value,
+                    profileResolution = vehicleProfile?.resolution,
+                )
                 selectedConfigIndex = preferred ?: fitToScreen(offered) ?: offered.firstOrNull()
                 log.i("selected config index $selectedConfigIndex from offered $offered")
                 SessionReport.video(

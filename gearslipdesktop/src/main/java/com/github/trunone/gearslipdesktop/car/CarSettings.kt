@@ -28,6 +28,51 @@ data class ScreenSize(val width: Int, val height: Int) {
     }
 }
 
+/** One resolution and DPI offered by a connected head unit's video configurations. */
+data class CarScreenOption(val resolution: String, val width: Int, val height: Int, val dpi: Int) {
+    val size: ScreenSize get() = ScreenSize(width, height)
+
+    internal fun isValid(): Boolean =
+        resolution.isNotBlank() && width in 100..8000 && height in 100..8000 && dpi in CarSettings.CUSTOM_DENSITIES
+
+    override fun toString() = "$resolution|$width|$height|$dpi"
+
+    companion object {
+        fun parse(text: String): CarScreenOption? {
+            val parts = text.split('|')
+            if (parts.size != 4) return null
+            val option = CarScreenOption(
+                resolution = parts[0].trim(),
+                width = parts[1].toIntOrNull() ?: return null,
+                height = parts[2].toIntOrNull() ?: return null,
+                dpi = parts[3].toIntOrNull() ?: return null,
+            )
+            return option.takeIf { it.isValid() }
+        }
+    }
+}
+
+private const val MAX_CAR_SCREEN_OPTIONS = 24
+
+internal fun parseCarScreenOptions(raw: String): List<CarScreenOption> =
+    raw.lines().mapNotNull { CarScreenOption.parse(it.trim()) }.distinctBy { it.resolution to it.dpi }
+
+internal fun encodeCarScreenOptions(options: List<CarScreenOption>): String =
+    options.joinToString("\n") { it.toString() }
+
+internal fun mergeCarScreenOptions(
+    existing: List<CarScreenOption>,
+    discovered: List<CarScreenOption>,
+): List<CarScreenOption> {
+    val merged = LinkedHashMap<Pair<String, Int>, CarScreenOption>()
+    (existing + discovered).forEach { option ->
+        if (option.isValid()) merged.putIfAbsent(option.resolution to option.dpi, option)
+    }
+    return merged.values
+        .sortedWith(compareBy<CarScreenOption>({ it.width.toLong() * it.height }, { it.dpi }, { it.resolution }))
+        .take(MAX_CAR_SCREEN_OPTIONS)
+}
+
 /**
  * How a head unit puts our frame on a screen of another shape. [CROP] cuts the edges off, as
  * a car's own margins do; [SQUASH] shrinks the whole frame to fit, stretching everything.
@@ -84,6 +129,8 @@ object CarSettings {
     private const val KEY_ADAPTIVE_VIDEO = "adaptive_video_enabled"
     private const val KEY_UNITS = "car_units"
     private const val KEY_SCREEN_SIZE = "car_screen_size"
+    private const val KEY_SCREEN_RESOLUTION = "car_screen_resolution"
+    private const val KEY_SCREEN_OPTIONS = "car_screen_options"
     private const val KEY_SCREEN_FIT = "car_screen_fit"
     private const val KEY_PREVIEW_SIZE = "preview_size"
     private const val KEY_PREVIEW_CUSTOM = "preview_custom_size"
@@ -120,12 +167,21 @@ object CarSettings {
     val units: StateFlow<Units> = unitsFlow
 
     private val screenSizeFlow = MutableStateFlow<ScreenSize?>(null)
+    private val preferredResolutionFlow = MutableStateFlow<String?>(null)
+    private val carScreenOptionsFlow = MutableStateFlow<List<CarScreenOption>>(emptyList())
     private val screenFitFlow = MutableStateFlow(ScreenFit.CROP)
     private val previewSizeFlow = MutableStateFlow(PreviewSize.LAST_CAR)
     private val previewCustomFlow = MutableStateFlow<ScreenSize?>(null)
 
     /** The car screen's real size, when the head unit gets it wrong; null trusts the head unit. */
     val screenSize: StateFlow<ScreenSize?> = screenSizeFlow
+
+    /** A video resolution chosen from a connected car's offered options; null uses the car's default. */
+    val preferredResolution: StateFlow<String?> = preferredResolutionFlow
+
+    /** Resolution and DPI options remembered from connected head units. */
+    val carScreenOptions: StateFlow<List<CarScreenOption>> = carScreenOptionsFlow
+
     val screenFit: StateFlow<ScreenFit> = screenFitFlow
     val previewSize: StateFlow<PreviewSize> = previewSizeFlow
     val previewCustom: StateFlow<ScreenSize?> = previewCustomFlow
@@ -134,6 +190,48 @@ object CarSettings {
     fun setScreenSize(size: ScreenSize?) {
         screenSizeFlow.value = size
         AppSettings.putString(app, KEY_SCREEN_SIZE, size?.toString().orEmpty())
+    }
+
+    /** Uses the car's own default resolution and reported DPI, clearing every screen override. */
+    fun useCarScreenDefault() {
+        screenSizeFlow.value = null
+        preferredResolutionFlow.value = null
+        carDensityFlow.value = DENSITY_FROM_CAR
+        persistScreenChoice()
+    }
+
+    /** Uses one of the resolution/DPI options offered by a connected car. */
+    fun setCarScreenOption(option: CarScreenOption) {
+        if (!option.isValid()) return
+        screenSizeFlow.value = null
+        preferredResolutionFlow.value = option.resolution
+        carDensityFlow.value = option.dpi
+        persistScreenChoice()
+    }
+
+    /** Uses a manually entered screen size and DPI. */
+    fun setManualScreen(size: ScreenSize, dpi: Int) {
+        if (dpi !in CUSTOM_DENSITIES) return
+        screenSizeFlow.value = size
+        preferredResolutionFlow.value = null
+        carDensityFlow.value = dpi
+        persistScreenChoice()
+    }
+
+    private fun persistScreenChoice() {
+        AppSettings.putString(app, KEY_SCREEN_SIZE, screenSizeFlow.value?.toString().orEmpty())
+        AppSettings.putString(app, KEY_SCREEN_RESOLUTION, preferredResolutionFlow.value.orEmpty())
+        AppSettings.putString(app, KEY_DENSITY, carDensityFlow.value.takeIf { it != DENSITY_FROM_CAR }?.toString().orEmpty())
+    }
+
+    /** Adds resolution/DPI options a connected head unit offered, ignoring duplicates. */
+    fun rememberCarScreenOptions(discovered: List<CarScreenOption>) {
+        val valid = discovered.filter { it.isValid() }
+        if (valid.isEmpty()) return
+        val merged = mergeCarScreenOptions(carScreenOptionsFlow.value, valid)
+        if (merged == carScreenOptionsFlow.value) return
+        carScreenOptionsFlow.value = merged
+        AppSettings.putString(app, KEY_SCREEN_OPTIONS, encodeCarScreenOptions(merged))
     }
 
     fun setScreenFit(fit: ScreenFit) {
@@ -295,6 +393,8 @@ object CarSettings {
             Units.valueOf(AppSettings.getString(app, KEY_UNITS, Units.AUTO.name))
         }.getOrDefault(Units.AUTO)
         screenSizeFlow.value = ScreenSize.parse(AppSettings.getString(app, KEY_SCREEN_SIZE, ""))
+        preferredResolutionFlow.value = AppSettings.getString(app, KEY_SCREEN_RESOLUTION, "").ifEmpty { null }
+        carScreenOptionsFlow.value = parseCarScreenOptions(AppSettings.getString(app, KEY_SCREEN_OPTIONS, ""))
         screenFitFlow.value = runCatching {
             ScreenFit.valueOf(AppSettings.getString(app, KEY_SCREEN_FIT, ScreenFit.CROP.name))
         }.getOrDefault(ScreenFit.CROP)

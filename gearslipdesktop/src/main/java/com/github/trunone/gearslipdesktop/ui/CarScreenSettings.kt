@@ -1,13 +1,19 @@
 package com.github.trunone.gearslipdesktop.ui
 
-import androidx.compose.ui.res.stringResource
-import com.github.trunone.gearslipdesktop.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -18,23 +24,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.github.trunone.gearslipdesktop.R
+import com.github.trunone.gearslipdesktop.car.CarScreenOption
 import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.PreviewSize
 import com.github.trunone.gearslipdesktop.car.ScreenFit
 import com.github.trunone.gearslipdesktop.car.ScreenSize
 
 /**
- * The car screen's real size, for a head unit that reports the wrong one and stretches the
- * picture, and the size the phone's car preview draws at. The same screen size and fit are in
- * the car's own Settings; typing in any size is only here.
+ * The car screen's real size and DPI, for a head unit that reports the wrong one and stretches
+ * the picture, and the size the phone's car preview draws at. The car's own resolution/DPI
+ * options are listed once a car has connected; manual resolution also takes a manual DPI.
  */
 @Composable
 internal fun CarScreenSection() {
     val size by CarSettings.screenSize.collectAsState()
+    val density by CarSettings.carDensity.collectAsState()
+    val preferred by CarSettings.preferredResolution.collectAsState()
+    val options by CarSettings.carScreenOptions.collectAsState()
     val fit by CarSettings.screenFit.collectAsState()
     val preview by CarSettings.previewSize.collectAsState()
     val previewCustom by CarSettings.previewCustom.collectAsState()
@@ -42,13 +55,12 @@ internal fun CarScreenSection() {
     var editingPreview by remember { mutableStateOf(false) }
 
     if (editingCar) {
-        SizeDialog(
-            title = stringResource(R.string.screen_car_size),
-            note = stringResource(R.string.screen_car_size_note),
-            initial = size,
-            clearLabel = stringResource(R.string.screen_use_cars),
+        CarSizeDialog(
+            size = size,
+            density = density,
+            preferredResolution = preferred,
+            options = options,
             onDismiss = { editingCar = false },
-            onSave = { CarSettings.setScreenSize(it); editingCar = false },
         )
     }
     if (editingPreview) {
@@ -72,7 +84,7 @@ internal fun CarScreenSection() {
         SettingsRow(
             stringResource(R.string.screen_size),
             Modifier.clickable { editingCar = true },
-            subtitle = size?.let { stringResource(R.string.screen_set_by_you, it.toString()) } ?: stringResource(R.string.screen_from_car),
+            subtitle = screenSelectionSummary(size, density, preferred, options),
         )
         if (size != null) {
             SettingsDivider()
@@ -122,6 +134,179 @@ internal fun CarScreenSection() {
         if (preview == PreviewSize.CUSTOM) {
             SettingsDivider()
             SettingsRow(stringResource(R.string.screen_change_custom), Modifier.clickable { editingPreview = true })
+        }
+    }
+}
+
+@Composable
+private fun screenSelectionSummary(
+    size: ScreenSize?,
+    density: Int,
+    preferred: String?,
+    options: List<CarScreenOption>,
+): String {
+    if (size != null) {
+        return if (density != CarSettings.DENSITY_FROM_CAR) {
+            stringResource(R.string.screen_set_by_you_dpi, size.toString(), density)
+        } else {
+            stringResource(R.string.screen_set_by_you, size.toString())
+        }
+    }
+    val option = options.firstOrNull { it.resolution == preferred && it.dpi == density }
+    if (option != null) {
+        return stringResource(R.string.screen_option_value, option.width, option.height, option.dpi)
+    }
+    if (preferred != null) {
+        return if (density != CarSettings.DENSITY_FROM_CAR) "$preferred · $density DPI" else preferred
+    }
+    if (density != CarSettings.DENSITY_FROM_CAR) {
+        return stringResource(R.string.screen_set_by_you_dpi_only, density)
+    }
+    return stringResource(R.string.screen_from_car)
+}
+
+/** Chooses the car's default, one of its saved resolution/DPI options, or a manual size and DPI. */
+@Composable
+private fun CarSizeDialog(
+    size: ScreenSize?,
+    density: Int,
+    preferredResolution: String?,
+    options: List<CarScreenOption>,
+    onDismiss: () -> Unit,
+) {
+    var width by remember { mutableStateOf(size?.width?.toString().orEmpty()) }
+    var height by remember { mutableStateOf(size?.height?.toString().orEmpty()) }
+    var dpi by remember {
+        mutableStateOf(density.takeIf { it != CarSettings.DENSITY_FROM_CAR }?.toString().orEmpty())
+    }
+    val parsedSize = ScreenSize.parse("${width}x$height")
+    val parsedDpi = dpi.toIntOrNull()?.takeIf { it in CarSettings.CUSTOM_DENSITIES }
+    val manualReady = parsedSize != null && parsedDpi != null
+    val number = KeyboardOptions(keyboardType = KeyboardType.Number)
+    val defaultSelected = size == null && preferredResolution == null && density == CarSettings.DENSITY_FROM_CAR
+    val range = CarSettings.CUSTOM_DENSITIES
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.screen_car_size)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.screen_car_size_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ScreenChoiceRow(
+                    selected = defaultSelected,
+                    title = stringResource(R.string.screen_default_option),
+                    subtitle = stringResource(R.string.screen_default_option_sub),
+                ) {
+                    CarSettings.useCarScreenDefault()
+                    onDismiss()
+                }
+                if (options.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.screen_car_options),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                    )
+                    options.forEach { option ->
+                        ScreenChoiceRow(
+                            selected = size == null && preferredResolution == option.resolution &&
+                                density == option.dpi,
+                            title = stringResource(
+                                R.string.screen_option_value,
+                                option.width,
+                                option.height,
+                                option.dpi,
+                            ),
+                        ) {
+                            CarSettings.setCarScreenOption(option)
+                            onDismiss()
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.screen_manual_resolution),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                )
+                OutlinedTextField(
+                    width,
+                    { width = it.filter(Char::isDigit) },
+                    label = { Text(stringResource(R.string.screen_width)) },
+                    singleLine = true,
+                    keyboardOptions = number,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    height,
+                    { height = it.filter(Char::isDigit) },
+                    label = { Text(stringResource(R.string.screen_height)) },
+                    singleLine = true,
+                    keyboardOptions = number,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    dpi,
+                    { dpi = it.filter(Char::isDigit) },
+                    label = { Text(stringResource(R.string.screen_dpi)) },
+                    singleLine = true,
+                    keyboardOptions = number,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(R.string.screen_dpi_note, range.first, range.last),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (parsedSize != null && parsedDpi != null) {
+                        CarSettings.setManualScreen(parsedSize, parsedDpi)
+                        onDismiss()
+                    }
+                },
+                enabled = manualReady,
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun ScreenChoiceRow(
+    selected: Boolean,
+    title: String,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

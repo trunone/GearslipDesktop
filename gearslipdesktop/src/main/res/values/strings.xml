@@ -150,11 +150,17 @@
 
     <!-- Car screen size -->
     <string name="screen_car_size">Car screen size</string>
-    <string name="screen_use_cars">Use the car\'s</string>
+    <string name="screen_default_option">From the car (default)</string>
+    <string name="screen_default_option_sub">Use the car\'s default resolution and DPI</string>
+    <string name="screen_car_options">Options from connected cars</string>
+    <string name="screen_option_value">%1$dx%2$d · %3$d DPI</string>
+    <string name="screen_manual_resolution">Manual resolution</string>
+    <string name="screen_dpi">DPI</string>
+    <string name="screen_dpi_note">%1$d to %2$d DPI. Lower fits more on the screen; higher makes everything bigger.</string>
     <string name="screen_preview_size">Preview size</string>
     <string name="screen_preview_note">The size the car preview draws at, such as 1920x720.</string>
     <string name="screen_car_screen">Car screen</string>
-    <string name="screen_footer">GearslipDesktop uses the size the car reports unless you set one.</string>
+    <string name="screen_footer">GearslipDesktop uses the car\'s default resolution and DPI unless you choose another option.</string>
     <string name="screen_size">Screen size</string>
     <string name="screen_from_car">From the car</string>
     <string name="screen_crop">Crop the edges</string>
@@ -174,8 +180,10 @@
     <string name="save">Save</string>
 
     <!--  -->
-    <string name="screen_car_size_note">Use this if the car\'s picture looks stretched. Enter the screen\'s real size, such as 1280x480. It takes effect the next time you connect.</string>
+    <string name="screen_car_size_note">Choose one of the car\'s options, or enter the screen\'s real resolution and DPI if the picture looks stretched. Takes effect the next time you connect.</string>
     <string name="screen_set_by_you">%1$s, set by you</string>
+    <string name="screen_set_by_you_dpi">%1$s · %2$d DPI, set by you</string>
+    <string name="screen_set_by_you_dpi_only">%1$d DPI, set by you</string>
 
     <!-- Help -->
     <string name="help_title">How to connect</string>
