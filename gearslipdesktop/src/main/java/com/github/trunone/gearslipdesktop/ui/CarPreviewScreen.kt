@@ -244,7 +244,7 @@ private fun DesktopPreviewFrame(width: Int, height: Int, density: Int, modifier:
             .background(Color.Black)
             .onSizeChanged { viewSize = it.width to it.height }
             .pointerInteropFilter { event ->
-                val d = display ?: return@pointerInteropFilter true
+                val d = display ?: return@pointerInteropFilter false
                 val (viewWidth, viewHeight) = viewSize
                 if (viewWidth > 0 && viewHeight > 0) {
                     d.touch(

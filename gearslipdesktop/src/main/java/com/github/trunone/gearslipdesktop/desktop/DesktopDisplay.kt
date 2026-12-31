@@ -1,6 +1,8 @@
 package com.github.trunone.gearslipdesktop.desktop
 
 import android.content.Context
+import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -15,6 +17,7 @@ import com.github.trunone.gearslipdesktop.R
 import com.github.trunone.gearslipdesktop.TouchPoint
 import com.github.trunone.gearslipdesktop.car.CarKeys
 import com.github.trunone.gearslipdesktop.car.CarSettings
+import com.github.trunone.gearslipdesktop.mapTouchToDisplay
 import com.github.trunone.gearslipdesktop.shizuku.IShellService
 import com.github.trunone.gearslipdesktop.shizuku.ShellBridge
 import com.github.trunone.gearslipdesktop.shizuku.ShizukuSetup
@@ -78,7 +81,13 @@ class DesktopDisplay(context: Context) {
 
     @Volatile private var split = false
     @Volatile private var frameWidth = 0
+    @Volatile private var frameHeight = 0
     @Volatile private var leftWidth = 0
+    /** Logical pixel sizes Android reports for each virtual display, which may differ from the requested frame at non-default density. */
+    @Volatile private var primaryTouchWidth = 0
+    @Volatile private var primaryTouchHeight = 0
+    @Volatile private var secondaryTouchWidth = 0
+    @Volatile private var secondaryTouchHeight = 0
     @Volatile private var activeSlot = 0
     @Volatile private var touchSlot = -1
     @Volatile private var homeReturnsToApp = false
@@ -122,6 +131,7 @@ class DesktopDisplay(context: Context) {
         acquired = true
         split = plan.split
         frameWidth = width
+        frameHeight = height
         leftWidth = width / 2
         activeSlot = 0
         touchSlot = -1
@@ -172,7 +182,7 @@ class DesktopDisplay(context: Context) {
             main.post { if (!stopped) finish(onFailed) }
             return
         }
-        if (!publishPrimary(id)) {
+        if (!publishPrimary(id, width, height)) {
             runCatching { shell.releaseDisplay(id) }
             return
         }
@@ -267,7 +277,7 @@ class DesktopDisplay(context: Context) {
             main.post { if (!stopped) finish(onFailed) }
             return
         }
-        if (!publishPrimary(leftId)) {
+        if (!publishPrimary(leftId, splitCompositor.leftDisplayWidth, height)) {
             runCatching { shell.releaseDisplay(leftId) }
             return
         }
@@ -284,7 +294,7 @@ class DesktopDisplay(context: Context) {
             main.post { if (!stopped) finish(onFailed) }
             return
         }
-        if (!publishSecondary(rightId)) {
+        if (!publishSecondary(rightId, splitCompositor.rightDisplayWidth, height)) {
             runCatching { shell.releaseDisplay(rightId) }
             return
         }
@@ -345,16 +355,51 @@ class DesktopDisplay(context: Context) {
         main.post { if (!stopped) onReady() }
     }
 
-    private fun publishPrimary(id: Int): Boolean = synchronized(lock) {
-        if (stopped) return false
-        primaryId = id
-        true
+    private fun publishPrimary(id: Int, width: Int, height: Int): Boolean {
+        val (touchW, touchH) = displayTouchSize(id, width, height)
+        return synchronized(lock) {
+            if (stopped) return false
+            primaryId = id
+            primaryTouchWidth = touchW
+            primaryTouchHeight = touchH
+            true
+        }
     }
 
-    private fun publishSecondary(id: Int): Boolean = synchronized(lock) {
-        if (stopped) return false
-        secondaryId = id
-        true
+    private fun publishSecondary(id: Int, width: Int, height: Int): Boolean {
+        val (touchW, touchH) = displayTouchSize(id, width, height)
+        return synchronized(lock) {
+            if (stopped) return false
+            secondaryId = id
+            secondaryTouchWidth = touchW
+            secondaryTouchHeight = touchH
+            true
+        }
+    }
+
+    /**
+     * The logical pixel space the display's input system uses. The display is normally exactly
+     * the size requested, but after a density or display-configuration change Android can report
+     * a different logical size; touch injection has to target that space or taps drift.
+     */
+    @Suppress("DEPRECATION")
+    private fun displayTouchSize(id: Int, requestedWidth: Int, requestedHeight: Int): Pair<Int, Int> {
+        val display = runCatching {
+            appContext.getSystemService(DisplayManager::class.java)?.getDisplay(id)
+        }.getOrNull()
+        if (display != null) {
+            val size = Point()
+            if (runCatching { display.getRealSize(size) }.isSuccess && size.x > 0 && size.y > 0) {
+                if (size.x != requestedWidth || size.y != requestedHeight) {
+                    log.i(
+                        "display $id reports logical size ${size.x}x${size.y} for a " +
+                            "${requestedWidth}x$requestedHeight frame - scaling touches to match",
+                    )
+                }
+                return size.x to size.y
+            }
+        }
+        return requestedWidth to requestedHeight
     }
 
     private fun publishCompositor(value: SplitDisplayCompositor): Boolean = synchronized(lock) {
@@ -396,6 +441,10 @@ class DesktopDisplay(context: Context) {
             ids = listOf(primaryId, secondaryId).filter { it >= 0 }
             primaryId = -1
             secondaryId = -1
+            primaryTouchWidth = 0
+            primaryTouchHeight = 0
+            secondaryTouchWidth = 0
+            secondaryTouchHeight = 0
             splitCompositor = compositor
             compositor = null
         }
@@ -434,12 +483,23 @@ class DesktopDisplay(context: Context) {
         }
         val localPoints = if (split) {
             val offset = if (slot == 0) 0f else leftWidth.toFloat()
-            val maxX = if (slot == 0) leftWidth.toFloat() else (frameWidth - leftWidth).toFloat()
+            val sourceWidth = if (slot == 0) leftWidth else (frameWidth - leftWidth)
+            val targetWidth = if (slot == 0) primaryTouchWidth else secondaryTouchWidth
+            val targetHeight = if (slot == 0) primaryTouchHeight else secondaryTouchHeight
             points.map { p ->
-                TouchPoint(p.id, (p.x - offset).coerceIn(0f, maxX.coerceAtLeast(0f)), p.y)
+                val localX = (p.x - offset).coerceIn(0f, sourceWidth.coerceAtLeast(0).toFloat())
+                val (x, y) = mapTouchToDisplay(
+                    localX, p.y, sourceWidth, frameHeight, targetWidth, targetHeight,
+                )
+                TouchPoint(p.id, x, y)
             }
         } else {
-            points
+            points.map { p ->
+                val (x, y) = mapTouchToDisplay(
+                    p.x, p.y, frameWidth, frameHeight, primaryTouchWidth, primaryTouchHeight,
+                )
+                TouchPoint(p.id, x, y)
+            }
         }
         val now = SystemClock.uptimeMillis()
         if (action == MotionEvent.ACTION_DOWN || downTime == 0L) downTime = now

@@ -54,6 +54,10 @@ class ScreenProjector(private val context: Context) {
     private var recomposer: Recomposer? = null
     private var recomposeScope: CoroutineScope? = null
 
+    /** The pixel space the projected content was laid out in; touches map from this to the view. */
+    private var frameWidth = 0
+    private var frameHeight = 0
+
     /** Tracks the synthetic gesture so injected MotionEvents have a coherent downTime. */
     private var downTime = 0L
 
@@ -136,6 +140,8 @@ class ScreenProjector(private val context: Context) {
         presentation = show
         owner = treeOwner
         root = decor
+        frameWidth = width
+        frameHeight = height
 
         GearslipLog.i("projecting ${width}x$height @ ${densityDpi}dpi")
     }
@@ -202,19 +208,27 @@ class ScreenProjector(private val context: Context) {
     fun dispatchTouch(action: Int, actionIndex: Int, points: List<TouchPoint>) {
         val target = root ?: return
         if (points.isEmpty()) return
+        // The view is laid out at the display's logical size, which can differ from the requested
+        // frame size after a density change, so map the projected coordinates onto the view.
+        val localPoints = points.map { p ->
+            val (x, y) = mapTouchToDisplay(
+                p.x, p.y, frameWidth, frameHeight, target.width, target.height,
+            )
+            TouchPoint(p.id, x, y)
+        }
         val now = SystemClock.uptimeMillis()
         if (action == MotionEvent.ACTION_DOWN || downTime == 0L) downTime = now
 
-        val properties = Array(points.size) { i ->
+        val properties = Array(localPoints.size) { i ->
             MotionEvent.PointerProperties().apply {
-                id = points[i].id
+                id = localPoints[i].id
                 toolType = MotionEvent.TOOL_TYPE_FINGER
             }
         }
-        val coords = Array(points.size) { i ->
+        val coords = Array(localPoints.size) { i ->
             MotionEvent.PointerCoords().apply {
-                x = points[i].x
-                y = points[i].y
+                x = localPoints[i].x
+                y = localPoints[i].y
                 pressure = 1f
                 size = 1f
             }
@@ -226,7 +240,7 @@ class ScreenProjector(private val context: Context) {
             else -> action
         }
         val event = MotionEvent.obtain(
-            downTime, now, encoded, points.size, properties, coords,
+            downTime, now, encoded, localPoints.size, properties, coords,
             0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0,
         )
         try {
@@ -290,6 +304,8 @@ class ScreenProjector(private val context: Context) {
         owner = null
         root = null
         virtualDisplay = null
+        frameWidth = 0
+        frameHeight = 0
         downTime = 0L
     }
 
