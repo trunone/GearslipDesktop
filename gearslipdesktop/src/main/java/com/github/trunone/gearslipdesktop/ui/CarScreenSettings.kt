@@ -36,6 +36,7 @@ import com.github.trunone.gearslipdesktop.car.CarSettings
 import com.github.trunone.gearslipdesktop.car.PreviewSize
 import com.github.trunone.gearslipdesktop.car.ScreenFit
 import com.github.trunone.gearslipdesktop.car.ScreenSize
+import com.github.trunone.gearslipdesktop.car.TouchScale
 
 /**
  * The car screen's real size and DPI, for a head unit that reports the wrong one and stretches
@@ -49,6 +50,7 @@ internal fun CarScreenSection() {
     val preferred by CarSettings.preferredResolution.collectAsState()
     val options by CarSettings.carScreenOptions.collectAsState()
     val fit by CarSettings.screenFit.collectAsState()
+    val touchScale by CarSettings.touchScale.collectAsState()
     val preview by CarSettings.previewSize.collectAsState()
     val previewCustom by CarSettings.previewCustom.collectAsState()
     var editingCar by remember { mutableStateOf(false) }
@@ -102,6 +104,14 @@ internal fun CarScreenSection() {
                 trailing = { RadioButton(selected = fit == ScreenFit.SQUASH, onClick = null) },
             )
         }
+        SettingsDivider()
+        Choice(
+            stringResource(R.string.car_touch_scale),
+            touchScaleChoices(),
+            touchScale,
+            CarSettings::setTouchScale,
+            note = stringResource(R.string.car_touch_scale_note),
+        )
     }
 
     SettingsSection(stringResource(R.string.screen_preview_title)) {
@@ -137,6 +147,13 @@ internal fun CarScreenSection() {
         }
     }
 }
+
+@Composable
+private fun touchScaleChoices() = listOf(
+    TouchScale.AUTO to stringResource(R.string.choice_touch_auto),
+    TouchScale.AS_SENT to stringResource(R.string.choice_touch_as_sent),
+    TouchScale.SCALED to stringResource(R.string.choice_touch_scaled),
+)
 
 @Composable
 private fun screenSelectionSummary(

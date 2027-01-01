@@ -167,6 +167,11 @@
     <string name="screen_crop_sub">For a car that cuts off the top and bottom, or the sides</string>
     <string name="screen_squash">Squash to fit</string>
     <string name="screen_squash_sub">For a car that squeezes the whole picture, so circles look like ovals</string>
+    <string name="car_touch_scale">Touch</string>
+    <string name="car_touch_scale_note">Change this if taps land in the wrong place, or only reach part of the screen.</string>
+    <string name="choice_touch_auto">Automatic</string>
+    <string name="choice_touch_as_sent">As the car sends them</string>
+    <string name="choice_touch_scaled">Scaled to the screen</string>
     <string name="screen_preview_title">Car preview size</string>
     <string name="screen_last_car">Last car</string>
     <string name="screen_last_car_sub">The size of the last car you connected to</string>

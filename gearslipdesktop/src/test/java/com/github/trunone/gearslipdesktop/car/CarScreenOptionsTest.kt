@@ -84,4 +84,18 @@ class CarScreenOptionsTest {
         assertNull(CarSettings.preferredResolution.value)
         assertEquals(CarSettings.DENSITY_FROM_CAR, CarSettings.carDensity.value)
     }
+
+    @Test
+    fun touchScalingChoicePersists() {
+        assertEquals(TouchScale.AUTO, CarSettings.touchScale.value)
+
+        CarSettings.setTouchScale(TouchScale.SCALED)
+        assertEquals(TouchScale.SCALED, CarSettings.touchScale.value)
+        CarSettings.init(context)
+        assertEquals(TouchScale.SCALED, CarSettings.touchScale.value)
+
+        CarSettings.setTouchScale(TouchScale.AS_SENT)
+        CarSettings.init(context)
+        assertEquals(TouchScale.AS_SENT, CarSettings.touchScale.value)
+    }
 }
